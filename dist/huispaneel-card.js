@@ -11,9 +11,9 @@ const HP_STANDAARD = {
   energie: {
     pv: "sensor.pv_omvormer_total_pv_power",
     accu_soc: "sensor.pv_omvormer_battery_soc",
-    accu_vermogen: "",          // W, positief = laden (zie accu_laden_positief)
+    accu_vermogen: "sensor.energy_battery_pv_omvormer_battery_discharge_power_pv_omvormer_battery_charge_power_net_power", // W, positief = laden
     accu_laden_positief: true,
-    net: "",                    // W, positief = afname van het net (zie net_afname_positief)
+    net: "sensor.kwh_meter_vermogen", // W, positief = afname van het net
     net_afname_positief: true,
     huis: "",                   // W; leeg = berekend uit zon + net - accu
     accu_capaciteit_kwh: 16,

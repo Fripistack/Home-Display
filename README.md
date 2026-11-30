@@ -23,10 +23,9 @@ views:
     type: panel
     cards:
       - type: custom:huispaneel-card
-        energie:
-          net: sensor.VUL_IN           # netvermogen (P1), W of kW, positief = afname
-          accu_vermogen: sensor.VUL_IN # accuvermogen, W of kW, positief = laden
 ```
+
+Alle entiteiten van dit huis staan als standaard in de kaart. Wijkt iets af, vul dan alleen dat deel in (zie hieronder).
 
 Zonder HACS: zet `dist/huispaneel-card.js` in `/config/www/huispaneel/` en voeg bij Dashboards → ⋮ → *Resources* toe: `/local/huispaneel/huispaneel-card.js?v=0.1.0` (JavaScript-module).
 
@@ -37,9 +36,9 @@ prijs: sensor.frank_current_price
 energie:
   pv: sensor.pv_omvormer_total_pv_power
   accu_soc: sensor.pv_omvormer_battery_soc
-  accu_vermogen: ""
+  accu_vermogen: sensor.energy_battery_pv_omvormer_battery_discharge_power_pv_omvormer_battery_charge_power_net_power
   accu_laden_positief: true      # false als je sensor negatief is bij laden
-  net: ""
+  net: sensor.kwh_meter_vermogen
   net_afname_positief: true      # false als je sensor negatief is bij afname
   huis: ""
   accu_capaciteit_kwh: 16
