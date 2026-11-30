@@ -1,2 +1,87 @@
-# Home-Display
-Wall controller with custom liquidglass theme
+<img src="brand/icon.png" alt="Huispaneel" width="96" align="right">
+
+# Huispaneel
+
+[![Openen in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Fripistack&repository=Home-Display&category=plugin)
+[![Dashboards openen](https://my.home-assistant.io/badges/lovelace_dashboards.svg)](https://my.home-assistant.io/redirect/lovelace_dashboards/)
+
+Dashboardkaart voor Home Assistant om een tablet als vaste huisbediening te gebruiken. Eén scherm voor energie (zon, accu, net, stroomprijs), warmte (thermostaat en warmtepomp), verlichting en muziek via Music Assistant. Thema: pantherprint met liquid glass. Elke tegel opent een detailscherm.
+
+**Versie: 0.1.0**
+
+## Installatie
+
+1. Klik op **Openen in HACS** hierboven (of HACS → ⋮ → *Aangepaste repositories* → `https://github.com/Fripistack/Home-Display`, type *Dashboard*) en installeer **Huispaneel**. HACS voegt de kaart zelf toe als resource.
+2. Ververs de browser (of herstart de app).
+3. Instellingen → Dashboards → **Dashboard toevoegen** → *Nieuw dashboard vanaf nul*, bijvoorbeeld **Huispaneel**.
+4. Open het, ✏️ bewerken → ⋮ → **Ruwe configuratie-editor**, plak dit en sla op:
+
+```yaml
+views:
+  - title: Huis
+    path: huis
+    type: panel
+    cards:
+      - type: custom:huispaneel-card
+        energie:
+          net: sensor.VUL_IN           # netvermogen (P1), W of kW, positief = afname
+          accu_vermogen: sensor.VUL_IN # accuvermogen, W of kW, positief = laden
+```
+
+Zonder HACS: zet `dist/huispaneel-card.js` in `/config/www/huispaneel/` en voeg bij Dashboards → ⋮ → *Resources* toe: `/local/huispaneel/huispaneel-card.js?v=0.1.0` (JavaScript-module).
+
+## Alle instellingen (alleen invullen wat afwijkt)
+```yaml
+weer: weather.forecast_thuis
+prijs: sensor.frank_current_price
+energie:
+  pv: sensor.pv_omvormer_total_pv_power
+  accu_soc: sensor.pv_omvormer_battery_soc
+  accu_vermogen: ""
+  accu_laden_positief: true      # false als je sensor negatief is bij laden
+  net: ""
+  net_afname_positief: true      # false als je sensor negatief is bij afname
+  huis: ""
+  accu_capaciteit_kwh: 16
+warmte:
+  thermostaat: climate.thermostaat_t6_thermostat
+  wp_aan: switch.warmtepomp_warmtepomp_aan
+  bediening: switch.warmtepomp_bediening_toestaan
+  compressor: binary_sensor.warmtepomp_22_compressor
+  cop: sensor.warmtepomp_42_cop_compressor
+  vermogen: sensor.warmtepomp_44_power_input
+  warmte: sensor.warmtepomp_43_heat_output
+  aanvoer: sensor.warmtepomp_02_outlet_water_temperature
+  retour: sensor.warmtepomp_01_inlet_water_temperature
+  buiten: sensor.warmtepomp_03_ambient_temperature
+  frequentie: sensor.warmtepomp_13_compressor_running_frequency
+  stooklijn: number.warmtepomp_53_heating_curve_factor
+verlichting:                     # weglaten = alle lampen automatisch
+  - light.hoeklampje
+  - entity: light.keukenlicht
+    naam: Keuken
+muziek:
+  spelers:                       # weglaten = alle Music Assistant-spelers automatisch
+    - media_player.platenspeler
+    - media_player.sonos_move
+  standaard: media_player.platenspeler
+hoogte: 100vh                    # optioneel, bijv. als de kopbalk verborgen is
+```
+
+## Hoe het werkt
+- **Tegel aantikken** opent het detailscherm; *Terug* of naast het paneel tikken sluit het.
+- **Lampen**: tik = aan/uit. *Alles uit* vraagt om een tweede tik. Dimmers in het detailscherm.
+- **Thermostaat**: +/− in stappen van 0,5 °C; wordt na 1,2 s in één keer naar de T6 gestuurd.
+- **Warmtepomp aan/uit**: twee keer tikken. De kaart zet *Bediening toestaan* alleen tijdens het schakelen aan en daarna direct weer uit.
+- **Muziek** (Music Assistant): speakers aantikken = groeperen/loskoppelen, volume per speaker, ⇄ = wachtrij naar die speaker verplaatsen. Tabbladen Radio / Playlists / Albums tonen je **favorieten** uit Music Assistant; *Zoeken* doorzoekt alles. *Radiomodus* laat na een nummer of playlist doorspelen met vergelijkbare muziek.
+- **Energie-detail**: accu % en zon van vandaag (uit de geschiedenis) en de stroomprijzen van vandaag als de prijssensor een prijslijst heeft.
+
+## Tablet als vaste huisbediening
+- Open het dashboard in de Home Assistant-app of in *Fully Kiosk Browser* (Android).
+- Kopbalk en zijbalk verbergen kan met **Kiosk Mode** uit HACS; zet dan `hoogte: 100vh`.
+- Scherm laten aanblijven: in de HA-app (Android) via Instellingen → *Scherm aan houden*, op iPad via Instellingen → Scherm → Automatisch vergrendelen: Nooit.
+
+## Versiegeschiedenis
+
+### 0.1.0
+- Eerste versie: energie met stroomschema, accu/zon-grafiek van vandaag en prijzen per kwartier; warmte met T6-thermostaat en veilig schakelen van de warmtepomp; verlichting met dimmers en *Alles uit*; muziek via Music Assistant (groeperen, volume per speaker, favorieten, zoeken, radiomodus, wachtrij verplaatsen).
