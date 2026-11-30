@@ -3,7 +3,7 @@
  * Thema: pantherprint + liquid glass. Eén scherm voor energie, warmte, verlichting en muziek (Music Assistant).
  * Versie: zie HP_VERSIE hieronder.
  */
-const HP_VERSIE = "0.1.0";
+const HP_VERSIE = "0.1.1";
 
 const HP_STANDAARD = {
   weer: "weather.forecast_thuis",
@@ -67,7 +67,7 @@ button{font:inherit;color:inherit}
 .pills{display:flex;gap:10px;flex-wrap:wrap}
 .pill{display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:999px;background:rgba(255,246,232,.10);border:1px solid rgba(255,240,215,.22);font-weight:600;font-size:14px;white-space:nowrap}
 .dot{width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 10px currentColor}
-.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:18px;flex:1}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:1fr 1fr auto;gap:18px;flex:1}
 .t-energy{grid-column:1/8;grid-row:1/3}.t-heat{grid-column:8/13}.t-music{grid-column:8/13}.t-light{grid-column:1/13}
 .head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .label{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -143,9 +143,10 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 .switch.on{background:var(--gold-deep)}.switch.on::after{transform:translateX(24px)}
 .switch.confirm{background:rgba(255,138,122,.5)}
 .note{color:var(--ink-faint);font-size:12px}
+.mis{color:var(--warn);font-size:12px;line-height:1.4}
 .toast{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;padding:12px 18px;border-radius:14px;background:rgba(40,20,10,.92);border:1px solid rgba(255,138,122,.5);color:var(--ink);font-weight:600;max-width:90%;display:none}
 .toast.show{display:block}
-@media (max-width:900px){.t-energy,.t-heat,.t-music,.t-light{grid-column:1/-1;grid-row:auto}.clock{font-size:36px}}
+@media (max-width:900px){.grid{grid-template-rows:none}.t-energy,.t-heat,.t-music,.t-light{grid-column:1/-1;grid-row:auto}.clock{font-size:36px}}
 @media (prefers-reduced-motion:reduce){canvas.fur,.pulse{animation:none}.sheet,.sheet-wrap,.tile{transition:none}}
 `;
 
@@ -175,11 +176,21 @@ class HuispaneelCard extends HTMLElement {
 
   setConfig(config) {
     this._cfg = merge(HP_STANDAARD, config || {});
+    this._orig = null; this._losT = 0;
     if (this._cfg.hoogte) this.style.setProperty("--hp-hoogte", this._cfg.hoogte);
   }
 
   set hass(hass) {
     this._hass = hass;
+    this._loslaan();
+    if (!this._regGeladen && hass.connection) {
+      this._regGeladen = true;
+      hass.callWS({ type: "config/entity_registry/list_for_display" }).then((r) => {
+        this._platform = {};
+        for (const e of r?.entities || []) this._platform[e.ei] = e.pl;
+        this._render();
+      }).catch(() => {});
+    }
     if (!this.shadowRoot) this._bouw();
     const now = Date.now();
     if (now < this._busyUntil) return;
@@ -249,6 +260,34 @@ class HuispaneelCard extends HTMLElement {
         if (rnd() < 0.6) { x.beginPath(); x.arc(cx + (rnd() - 0.5) * step, cy + (rnd() - 0.5) * step * 0.6, 3 + rnd() * 4, 0, 7); x.fill(); }
       }
     }
+  }
+
+  /* ---------- entiteiten zoeken ---------- */
+  // Warmtepomp-entiteiten van ESPHome kunnen een ander voorvoegsel hebben (bijv. wp_tuyapoort_ i.p.v. warmtepomp_).
+  // Vindt de kaart een id niet, dan zoekt hij een entiteit in hetzelfde domein met hetzelfde achterstuk.
+  _loslaan() {
+    if (Date.now() - (this._losT || 0) < 30000) return;
+    this._losT = Date.now();
+    const w = this._cfg.warmte, st = this._hass.states;
+    this._orig ??= { ...w };
+    for (const k of Object.keys(this._orig)) {
+      const id = this._orig[k];
+      if (typeof id !== "string" || !id.includes(".") || st[id]) { w[k] = id; continue; }
+      const [dom, obj] = id.split(".");
+      const delen = obj.split("_");
+      let gevonden = null;
+      for (let n = 1; n < delen.length && !gevonden; n++) {
+        const staart = "_" + delen.slice(n).join("_");
+        if (staart.length < 6) break;
+        const kand = Object.keys(st).filter((e) => e.startsWith(dom + ".") && e.endsWith(staart));
+        if (kand.length === 1) gevonden = kand[0];
+      }
+      w[k] = gevonden || id;
+    }
+  }
+  _ontbreekt(ids) {
+    const mis = ids.filter((id) => id && typeof id === "string" && !this._st(id));
+    return mis.length ? `<div class="mis">Niet gevonden: ${mis.map(esc).join(", ")}</div>` : "";
   }
 
   /* ---------- helpers ---------- */
@@ -329,7 +368,9 @@ class HuispaneelCard extends HTMLElement {
     let l = this._cfg.muziek.spelers;
     if (!Array.isArray(l)) {
       const ents = this._hass.entities || {};
-      l = Object.keys(this._hass.states).filter((id) => id.startsWith("media_player.") && ents[id]?.platform === "music_assistant" && !ents[id]?.hidden);
+      const pl = (id) => ents[id]?.platform || this._platform?.[id];
+      const isMA = (id) => { const a = this._hass.states[id].attributes; return pl(id) === "music_assistant" || a.mass_player_type != null || a.mass_player_id != null || a.app_id === "music_assistant"; };
+      l = Object.keys(this._hass.states).filter((id) => id.startsWith("media_player.") && !ents[id]?.hidden && isMA(id));
     }
     return l.filter((id) => this._st(id));
   }
@@ -396,6 +437,7 @@ class HuispaneelCard extends HTMLElement {
         ${e.accu != null ? `<div class="stat"><b>${this._fmtW(Math.abs(e.accu))}</b><span>${accuTekst}</span></div>` : ""}
         ${e.net != null ? `<div class="stat"><b>${this._fmtW(Math.abs(e.net))}</b><span>${netTekst}</span></div>` : ""}
       </div>
+      ${this._ontbreekt([this._cfg.energie.pv, this._cfg.energie.accu_soc, this._cfg.energie.accu_vermogen, this._cfg.energie.net, this._cfg.energie.huis])}
       <div class="flow"><svg viewBox="0 0 560 260" role="img" aria-label="Stroomschema">
         <path class="wire" d="M280 86 L280 166"/><path class="wire" d="M124 200 L246 200"/><path class="wire" d="M314 200 L436 200"/>
         <path ${lijn(e.pv)} d="M280 86 L280 166"/>
@@ -437,12 +479,12 @@ class HuispaneelCard extends HTMLElement {
         <div class="stat"><b>${nl(this._num(c.cop), 1)}</b><span>COP</span></div>
         <div class="stat"><b>${this._fmtW(this._watt(c.vermogen))}</b><span>Verbruik</span></div>
         <div class="stat"><b>${nl(this._num(c.aanvoer), 0)} °C</b><span>Aanvoer</span></div>
-      </div></div>`;
+      </div>${this._ontbreekt([c.wp_aan, c.compressor, c.cop, c.vermogen, c.aanvoer])}</div>`;
   }
 
   _tMuziek() {
     const id = this._actief();
-    if (!id) return `<div class="tile glass t-music"><div class="head"><span class="label">Muziek</span></div><div class="more">Geen Music Assistant-spelers gevonden.</div></div>`;
+    if (!id) return `<div class="tile glass t-music"><div class="head"><span class="label">Muziek</span></div><div class="more">Geen Music Assistant-spelers gevonden.</div><div class="mis">Zet ze in de kaartconfig onder muziek → spelers (media_player.… van Music Assistant).</div></div>`;
     const s = this._st(id), a = s.attributes, groep = this._groep(id);
     const naam = this._naam(id) + (groep.length > 1 ? ` +${groep.length - 1}` : "");
     const pic = a.entity_picture ? `style="background-image:url('${esc(a.entity_picture)}')"` : "";
