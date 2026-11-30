@@ -7,7 +7,7 @@
 
 Dashboardkaart voor Home Assistant om een tablet als vaste huisbediening te gebruiken. Eén scherm voor energie (zon, accu, net, stroomprijs), warmte (thermostaat en warmtepomp), verlichting en muziek via Music Assistant. Thema: pantherprint met liquid glass. Elke tegel opent een detailscherm.
 
-**Versie: 0.1.0**
+**Versie: 0.1.1**
 
 ## Installatie
 
@@ -27,7 +27,7 @@ views:
 
 Alle entiteiten van dit huis staan als standaard in de kaart. Wijkt iets af, vul dan alleen dat deel in (zie hieronder).
 
-Zonder HACS: zet `dist/huispaneel-card.js` in `/config/www/huispaneel/` en voeg bij Dashboards → ⋮ → *Resources* toe: `/local/huispaneel/huispaneel-card.js?v=0.1.0` (JavaScript-module).
+Zonder HACS: zet `dist/huispaneel-card.js` in `/config/www/huispaneel/` en voeg bij Dashboards → ⋮ → *Resources* toe: `/local/huispaneel/huispaneel-card.js?v=0.1.1` (JavaScript-module).
 
 ## Alle instellingen (alleen invullen wat afwijkt)
 ```yaml
@@ -81,6 +81,12 @@ hoogte: 100vh                    # optioneel, bijv. als de kopbalk verborgen is
 - Scherm laten aanblijven: in de HA-app (Android) via Instellingen → *Scherm aan houden*, op iPad via Instellingen → Scherm → Automatisch vergrendelen: Nooit.
 
 ## Versiegeschiedenis
+
+### 0.1.1
+- Music Assistant-spelers worden nu ook gevonden als de app geen platforminformatie meegeeft (entiteitenregister wordt opgevraagd).
+- Warmtepomp-entiteiten met een ander voorvoegsel (bijv. `wp_tuyapoort_…`) worden automatisch gevonden.
+- Tegels tonen welke entiteit niet gevonden is, zodat je weet wat je in de config moet aanpassen.
+- Verlichtingsstrook neemt niet meer onnodig veel hoogte in.
 
 ### 0.1.0
 - Eerste versie: energie met stroomschema, accu/zon-grafiek van vandaag en prijzen per kwartier; warmte met T6-thermostaat en veilig schakelen van de warmtepomp; verlichting met dimmers en *Alles uit*; muziek via Music Assistant (groeperen, volume per speaker, favorieten, zoeken, radiomodus, wachtrij verplaatsen).
