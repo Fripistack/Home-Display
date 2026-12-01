@@ -3,7 +3,7 @@
  * Thema: pantherprint + liquid glass. Eén scherm voor energie, warmte, verlichting en muziek (Music Assistant).
  * Versie: zie HP_VERSIE hieronder.
  */
-const HP_VERSIE = "0.1.1";
+const HP_VERSIE = "0.2.0";
 
 const HP_STANDAARD = {
   weer: "weather.forecast_thuis",
@@ -20,17 +20,25 @@ const HP_STANDAARD = {
   },
   warmte: {
     thermostaat: "climate.thermostaat_t6_thermostat",
-    wp_aan: "switch.warmtepomp_warmtepomp_aan",
-    bediening: "switch.warmtepomp_bediening_toestaan",
-    compressor: "binary_sensor.warmtepomp_22_compressor",
-    cop: "sensor.warmtepomp_42_cop_compressor",
-    vermogen: "sensor.warmtepomp_44_power_input",
-    warmte: "sensor.warmtepomp_43_heat_output",
-    aanvoer: "sensor.warmtepomp_02_outlet_water_temperature",
-    retour: "sensor.warmtepomp_01_inlet_water_temperature",
-    buiten: "sensor.warmtepomp_03_ambient_temperature",
-    frequentie: "sensor.warmtepomp_13_compressor_running_frequency",
-    stooklijn: "number.warmtepomp_53_heating_curve_factor",
+    wp_aan: "switch.technische_ruimte_warmtepomp_warmtepomp_aan",
+    bediening: "switch.technische_ruimte_warmtepomp_bediening_toestaan",
+    compressor: "binary_sensor.technische_ruimte_warmtepomp_22_compressor",
+    circulatiepomp: "binary_sensor.technische_ruimte_warmtepomp_23_circulation_pump",
+    ventilator: "binary_sensor.technische_ruimte_warmtepomp_24_fan_motor",
+    verbinding: "binary_sensor.technische_ruimte_warmtepomp_verbinding_warmtepomp",
+    setpoint: "number.technische_ruimte_warmtepomp_50_setpoint_heating",
+    debiet: "sensor.technische_ruimte_warmtepomp_08_water_flow_rate",
+    status: "sensor.wp_status",          // optioneel (package): toont "Pendelt"
+    starts: "sensor.wp_starts_vandaag",  // optioneel (package)
+    energie_vandaag: "sensor.wp_energie_vandaag", // optioneel (package)
+    cop: "sensor.technische_ruimte_warmtepomp_42_cop",
+    vermogen: "sensor.meterkast_kwh_meter_wp_vermogen",
+    warmte: "sensor.technische_ruimte_warmtepomp_43_heat_output",
+    aanvoer: "sensor.technische_ruimte_warmtepomp_02_outlet_water_temperature",
+    retour: "sensor.technische_ruimte_warmtepomp_01_inlet_water_temperature",
+    buiten: "sensor.technische_ruimte_warmtepomp_03_ambient_temperature",
+    frequentie: "sensor.technische_ruimte_warmtepomp_13_compressor_running_frequency",
+    stooklijn: "number.technische_ruimte_warmtepomp_53_heating_curve_factor",
   },
   verlichting: null,            // null = automatisch alle lampen; of lijst entity-id's / {entity, naam}
   muziek: {
@@ -143,13 +151,26 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 .switch.on{background:var(--gold-deep)}.switch.on::after{transform:translateX(24px)}
 .switch.confirm{background:rgba(255,138,122,.5)}
 .note{color:var(--ink-faint);font-size:12px}
+.wp{width:100%;display:block}.wp.klein{max-height:120px}.wp.groot{max-height:300px}
+.wp text{font-family:var(--fb);fill:var(--ink)}
+.wp .zacht{fill:var(--ink-faint)}
+.wp .spin{animation:spin var(--d,1.2s) linear infinite;transform-origin:0 0}
+.wp .stil{animation-play-state:paused}
+.wp .str{stroke-dasharray:5 9;animation:run .9s linear infinite}
+.wp .bub{animation:bubble 3s ease-in infinite}
+.wp .led{animation:led 1.6s ease-in-out infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes bubble{0%{transform:translateY(0);opacity:0}20%{opacity:.8}100%{transform:translateY(-60px);opacity:0}}
+@keyframes led{50%{opacity:.35}}
 .mis{color:var(--warn);font-size:12px;line-height:1.4}
 .toast{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;padding:12px 18px;border-radius:14px;background:rgba(40,20,10,.92);border:1px solid rgba(255,138,122,.5);color:var(--ink);font-weight:600;max-width:90%;display:none}
 .toast.show{display:block}
 @media (max-width:900px){.grid{grid-template-rows:none}.t-energy,.t-heat,.t-music,.t-light{grid-column:1/-1;grid-row:auto}.clock{font-size:36px}}
-@media (prefers-reduced-motion:reduce){canvas.fur,.pulse{animation:none}.sheet,.sheet-wrap,.tile{transition:none}}
+@media (prefers-reduced-motion:reduce){canvas.fur,.pulse,.wp .spin,.wp .str,.wp .bub,.wp .led{animation:none}.sheet,.sheet-wrap,.tile{transition:none}}
 `;
 
+// Negatieve animation-delay op basis van de klok: animaties lopen naadloos door als de kaart opnieuw tekent.
+const fase = (duur, extra = 0) => `animation-delay:-${(((Date.now() / 1000) + extra) % duur).toFixed(2)}s;`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nl = (v, d = 0) => (v == null || isNaN(v) ? "–" : Number(v).toLocaleString("nl-NL", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const merge = (a, b) => {
@@ -331,6 +352,12 @@ class HuispaneelCard extends HTMLElement {
     return { pv, accu, net, huis, soc: this._num(c.accu_soc) };
   }
   _prijzen() {
+    const out = this._prijsLijst(); if (!out.length) return [];
+    const vandaag = new Date(); vandaag.setHours(0, 0, 0, 0); const morgen = new Date(vandaag.getTime() + 864e5);
+    const dag = out.filter((p) => p.t >= vandaag && p.t < morgen);
+    return dag.length ? dag : out;
+  }
+  _prijsLijst() {
     const s = this._st(this._cfg.prijs); if (!s) return [];
     const a = s.attributes;
     for (const key of ["prices", "prices_today", "today_prices", "raw_today", "forecast", "prices_today_full"]) {
@@ -340,11 +367,7 @@ class HuispaneelCard extends HTMLElement {
         const v = p.price ?? p.value ?? p.total ?? p.price_ct;
         return van != null && v != null ? { t: new Date(van), v: +v } : null;
       }).filter((p) => p && !isNaN(p.t));
-      if (out.length) {
-        const vandaag = new Date(); vandaag.setHours(0, 0, 0, 0); const morgen = new Date(vandaag.getTime() + 864e5);
-        const dag = out.filter((p) => p.t >= vandaag && p.t < morgen);
-        return dag.length ? dag : out;
-      }
+      if (out.length) return out.sort((a, b) => a.t - b.t);
     }
     return [];
   }
@@ -423,7 +446,7 @@ class HuispaneelCard extends HTMLElement {
     const lijn = (w, omgekeerd) => {
       if (w == null || Math.abs(w) < 20) return 'class="pulse off"';
       const sp = Math.max(0.5, 2.8 - Math.min(Math.abs(w), 4000) / 1800);
-      return `class="pulse ${(w < 0) !== !!omgekeerd ? "rev" : ""}" style="--sp:${sp.toFixed(2)}s"`;
+      return `class="pulse ${(w < 0) !== !!omgekeerd ? "rev" : ""}" style="--sp:${sp.toFixed(2)}s;${fase(+sp.toFixed(2))}"`;
     };
     const accuTekst = e.accu == null ? "" : e.accu > 20 ? "Accu laadt" : e.accu < -20 ? "Accu levert" : "Accu rust";
     const netTekst = e.net == null ? "" : e.net > 20 ? "Van het net" : e.net < -20 ? "Naar het net" : "Net in balans";
@@ -460,10 +483,63 @@ class HuispaneelCard extends HTMLElement {
 
   _wpStatus() {
     const c = this._cfg.warmte;
+    if (this._st(c.verbinding)?.state === "off") return { t: "Geen verbinding", k: "off" };
     if (this._st(c.wp_aan) && !this._aan(c.wp_aan)) return { t: "Warmtepomp uit", k: "off" };
+    if (this._st(c.status)?.state === "Pendelt") return { t: "Pendelt", k: "idle" };
     if (this._aan(c.compressor)) return { t: "Compressor draait", k: "" };
     if (this._st(c.compressor)) return { t: "Warmtepomp in rust", k: "idle" };
     return { t: "Warmtepomp", k: "off" };
+  }
+  _wpSvg(maat) {
+    const c = this._cfg.warmte;
+    const p = this._watt(c.vermogen) ?? 0, hz = this._num(c.frequentie) ?? 0;
+    const tA = this._num(c.aanvoer), tR = this._num(c.retour), sp = this._num(c.setpoint);
+    const run = this._aan(c.compressor), fan = this._aan(c.ventilator) || run;
+    const circ = this._st(c.circulatiepomp) ? this._aan(c.circulatiepomp) : run;
+    // koud = ijsblauw, lauw = goud, heet = koraal (past bij het panterthema)
+    const kleur = (t) => {
+      const f = Math.min(1, Math.max(0, ((t ?? 20) - 20) / 22));
+      const [a, b, q] = f < 0.5 ? [[142, 197, 255], [242, 196, 109], f * 2] : [[242, 196, 109], [255, 138, 122], (f - 0.5) * 2];
+      return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * q)).join(",")})`;
+    };
+    const fanD = Math.max(0.35, 2.6 - hz / 35).toFixed(2);
+    const lvl = Math.min(1, Math.max(0.12, ((tA ?? 20) - 18) / 22));
+    const top = 14, th = 116, fh = th * lvl, id = "tk" + maat;
+    const blad = [0, 120, 240].map((r) => `<ellipse cx="0" cy="-15" rx="8" ry="16" transform="rotate(${r})" fill="#f2c46d" opacity=".85"/>`).join("");
+    const rooster = [0, 1, 2, 3, 4, 5, 6].map((i) => `<line x1="104" x2="120" y1="${34 + i * 11}" y2="${34 + i * 11}" stroke="rgba(255,240,215,.3)" stroke-width="2" stroke-linecap="round"/>`).join("");
+    const bel = run ? [0, 1, 2].map((i) => `<circle class="bub" cx="${222 + i * 14}" cy="${top + th - 8}" r="2.5" fill="#fff8ee" style="${fase(3, i)}"/>`).join("") : "";
+    const glas = 'fill="rgba(255,246,232,.10)" stroke="rgba(255,240,215,.45)" stroke-width="1.5"';
+    const stroom = (d) => (circ ? `<path class="str" style="${fase(0.9)}" d="${d}" stroke="#fff8ee" stroke-width="2" fill="none" opacity=".85"/>` : "");
+    const f1 = (v) => (v == null ? "–" : nl(v, 1) + "°");
+    return `<svg class="wp ${maat}" viewBox="0 0 340 156" role="img" aria-label="Warmtepomp, buffervat en circulatiepomp">
+      <defs><clipPath id="${id}"><rect x="200" y="${top}" width="64" height="${th}" rx="30"/></clipPath>
+        <linearGradient id="${id}g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${kleur(tA)}"/><stop offset="1" stop-color="${kleur(tR)}"/></linearGradient></defs>
+      <rect x="6" y="16" width="122" height="104" rx="16" ${glas}/>
+      <circle cx="56" cy="68" r="38" fill="rgba(0,0,0,.18)" stroke="rgba(255,240,215,.35)" stroke-width="1.5"/>
+      <g transform="translate(56 68)"><g class="spin ${fan ? "" : "stil"}" style="--d:${fanD}s;${fase(+fanD)}">${blad}<circle r="5" fill="#fff8ee"/></g></g>
+      ${rooster}
+      <circle class="${run ? "led" : ""}" style="${fase(1.6)}" cx="116" cy="26" r="4" fill="${run ? "#9fe0a6" : "rgba(255,244,226,.3)"}"/>
+      <text x="67" y="146" text-anchor="middle" font-size="14" font-weight="700">${nl(p)} W · ${nl(hz)} Hz</text>
+      <path d="M128 44 H200" stroke="#ff8a7a" stroke-width="6" stroke-linecap="round"/>
+      <path d="M200 100 H128" stroke="#8ec5ff" stroke-width="6" stroke-linecap="round"/>
+      ${stroom("M128 44 H200")}${stroom("M200 100 H128")}
+      <text class="zacht" x="164" y="35" text-anchor="middle" font-size="10">${tA == null ? "" : f1(tA)}</text>
+      <text class="zacht" x="164" y="118" text-anchor="middle" font-size="10">${tR == null ? "" : f1(tR)}</text>
+      <g clip-path="url(#${id})"><rect x="200" y="${top}" width="64" height="${th}" fill="rgba(0,0,0,.2)"/>
+        <rect x="200" y="${(top + th - fh).toFixed(1)}" width="64" height="${fh.toFixed(1)}" fill="url(#${id}g)" opacity=".8"/>${bel}</g>
+      <rect x="200" y="${top}" width="64" height="${th}" rx="30" fill="none" stroke="rgba(255,240,215,.55)" stroke-width="1.5"/>
+      <path d="M212 ${top + 14} Q206 ${top + 40} 210 ${top + 70}" stroke="rgba(255,255,255,.45)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <text x="232" y="70" text-anchor="middle" font-size="17" font-weight="800">${f1(tA)}</text>
+      <text x="232" y="87" text-anchor="middle" font-size="10" opacity=".85">setpoint ${sp == null ? "–" : nl(sp) + "°"}</text>
+      <text class="zacht" x="232" y="148" text-anchor="middle" font-size="10">buffer 100 L</text>
+      <path d="M264 44 H300 V55" stroke="#ff8a7a" stroke-width="5" fill="none"/>
+      <path d="M300 81 V100 H318" stroke="#ff8a7a" stroke-width="5" fill="none"/>
+      ${stroom("M264 44 H300 V55")}${stroom("M300 81 V100 H318")}
+      <circle cx="300" cy="68" r="13" fill="rgba(255,246,232,.12)" stroke="${circ ? "#f2c46d" : "rgba(255,240,215,.35)"}" stroke-width="2"/>
+      <g transform="translate(300 68)"><path class="spin ${circ ? "" : "stil"}" style="--d:1s;${fase(1)}" d="M0 -8 L7 4 L-7 4 Z" fill="${circ ? "#f2c46d" : "rgba(255,244,226,.35)"}"/></g>
+      <path d="M318 112 L328 103 L338 112 V124 H318 Z" fill="none" stroke="#fff8ee" stroke-width="2" stroke-linejoin="round"/>
+      <text class="zacht" x="328" y="140" text-anchor="middle" font-size="10">huis</text>
+    </svg>`;
   }
   _tWarmte() {
     const c = this._cfg.warmte, t = this._st(c.thermostaat), a = t?.attributes || {};
@@ -475,6 +551,7 @@ class HuispaneelCard extends HTMLElement {
         <button class="round" data-act="temp" data-d="-1" aria-label="Lager">−</button>
         <div><div class="big">${nl(set, 1)}<small>°C</small></div><div class="more">Binnen nu ${nl(a.current_temperature, 1)} °C</div></div>
         <button class="round" data-act="temp" data-d="1" aria-label="Hoger">+</button></div>` : `<div class="more">Thermostaat ${esc(c.thermostaat)} niet gevonden</div>`}
+      ${this._wpSvg("klein")}
       <div class="row">
         <div class="stat"><b>${nl(this._num(c.cop), 1)}</b><span>COP</span></div>
         <div class="stat"><b>${this._fmtW(this._watt(c.vermogen))}</b><span>Verbruik</span></div>
@@ -544,55 +621,91 @@ class HuispaneelCard extends HTMLElement {
         <span>Accu lading</span><b>${nl(e.soc)}%${kwh != null ? " · " + nl(kwh, 1) + " kWh" : ""}</b>
         ${prijs != null ? `<span>Stroomprijs nu</span><b>€ ${nl(prijs, 3)}</b>` : ""}
       </div>${!c.net || !c.accu_vermogen ? `<div class="note">Voeg net- en accuvermogen toe in de kaartinstellingen voor het volledige stroomschema.</div>` : ""}</div>
-      <div class="pane"><h3>Vandaag: accu en zon</h3>${this._historieGrafiek()}</div>
-      ${this._prijzen().length ? `<div class="pane wide"><h3>Stroomprijs vandaag · groen = goedkoop</h3>${this._prijsGrafiek()}</div>` : ""}
+      <div class="pane wide"><h3>Stroomprijs · 24 uur terug en 24 uur vooruit · groen = goedkoop</h3>${this._prijsGrafiek()}</div>
+      <div class="pane wide"><h3>Accu en zon · afgelopen 24 uur</h3>${this._historieGrafiek()}</div>
     </div>`;
+  }
+  _venster() { const nu = Date.now(); return { a: nu - 864e5, b: nu + 864e5, nu }; }
+  _as(v, W, p) {
+    // gedeelde tijdas: vertikale 'nu'-lijn in het midden, streepjes per 6 uur, dagnaam om middernacht
+    const x = (t) => p + ((t - v.a) / (v.b - v.a)) * (W - p * 2);
+    const dagen = ["zo", "ma", "di", "wo", "do", "vr", "za"];
+    let t = new Date(v.a); t.setMinutes(0, 0, 0); t.setHours(Math.ceil((t.getHours() + (t.getTime() < v.a ? 1 : 0)) / 6) * 6);
+    const ticks = [];
+    for (; t.getTime() <= v.b; t = new Date(t.getTime() + 6 * 36e5)) {
+      const label = t.getHours() === 0 ? dagen[t.getDay()] + " 00:00" : String(t.getHours()).padStart(2, "0") + ":00";
+      ticks.push({ x: x(t.getTime()), label, nacht: t.getHours() === 0 });
+    }
+    return { x, ticks };
+  }
+  _asSvg(as, v, H, p) {
+    const xn = as.x(v.nu);
+    return as.ticks.map((k) => `${k.nacht ? `<line x1="${k.x}" x2="${k.x}" y1="${p - 6}" y2="${H - p}" stroke="rgba(255,244,226,.18)"/>` : ""}<text x="${k.x}" y="${H - 8}" text-anchor="middle">${k.label}</text>`).join("")
+      + `<line x1="${xn}" x2="${xn}" y1="${p - 10}" y2="${H - p}" stroke="#fff8ee" stroke-width="1.5" stroke-dasharray="4 4"/><text x="${xn}" y="${p - 14}" text-anchor="middle" style="fill:#fff8ee;font-weight:700">nu</text>`;
   }
   async _laadHistorie() {
     if (this._historie && Date.now() - this._historie.t < 300000) return;
-    const c = this._cfg.energie; const ids = [c.accu_soc, c.pv].filter((x) => this._st(x));
+    const c = this._cfg.energie; const ids = [c.accu_soc, c.pv, this._cfg.prijs].filter((x) => this._st(x));
     if (!ids.length) return;
-    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const start = new Date(Date.now() - 864e5);
     try {
       const r = await this._hass.callWS({ type: "history/history_during_period", start_time: start.toISOString(), entity_ids: ids, minimal_response: true, no_attributes: true });
       const pak = (id) => (r[id] || []).map((p) => ({ t: new Date((p.lu ?? p.lc) * 1000), v: parseFloat(p.s ?? p.state) })).filter((p) => !isNaN(p.v));
-      this._historie = { t: Date.now(), soc: pak(c.accu_soc), pv: pak(c.pv).map((p) => ({ ...p, v: (this._st(c.pv).attributes.unit_of_measurement || "").toLowerCase() === "kw" ? p.v * 1000 : p.v })) };
+      const kw = (this._st(c.pv)?.attributes.unit_of_measurement || "").toLowerCase() === "kw";
+      this._historie = { t: Date.now(), soc: pak(c.accu_soc), pv: pak(c.pv).map((p) => ({ ...p, v: kw ? p.v * 1000 : p.v })), prijs: pak(this._cfg.prijs) };
       if (this._open === "energie") this._tekenDetail();
-    } catch (e) { this._historie = { t: Date.now(), soc: [], pv: [], fout: true }; }
+    } catch (e) { this._historie = { t: Date.now(), soc: [], pv: [], prijs: [], fout: true }; }
   }
   _historieGrafiek() {
     const h = this._historie;
     if (!h) return `<div class="note">Laden…</div>`;
     if (!h.soc.length && !h.pv.length) return `<div class="note">Geen geschiedenis beschikbaar.</div>`;
-    const W = 520, H = 200, p = 26, d0 = new Date(); d0.setHours(0, 0, 0, 0);
-    const x = (t) => p + ((t - d0) / 864e5) * (W - p * 2);
-    const maxPv = Math.max(500, ...h.pv.map((q) => q.v));
-    const ys = (v) => H - p - (v / 100) * (H - p * 2), yp = (v) => H - p - (v / maxPv) * (H - p * 2);
+    const W = 720, H = 210, p = 30, v = this._venster(), as = this._as(v, W, p), x = as.x;
+    const binnen = (arr) => arr.filter((q) => q.t >= v.a && q.t <= v.nu);
+    const soc = binnen(h.soc), pv = binnen(h.pv);
+    const maxPv = Math.max(500, ...pv.map((q) => q.v));
+    const ys = (q) => H - p - (q / 100) * (H - p * 2), yp = (q) => H - p - (q / maxPv) * (H - p * 2);
     const pad = (arr, y) => arr.map((q, i) => (i ? "L" : "M") + x(q.t).toFixed(1) + " " + y(q.v).toFixed(1)).join(" ");
-    const pvD = h.pv.length ? pad(h.pv, yp) + ` L${x(h.pv[h.pv.length - 1].t).toFixed(1)} ${H - p} L${x(h.pv[0].t).toFixed(1)} ${H - p} Z` : "";
-    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Accu en zon vandaag">
+    const pvD = pv.length ? pad(pv, yp) + ` L${x(pv[pv.length - 1].t).toFixed(1)} ${H - p} L${x(pv[0].t).toFixed(1)} ${H - p} Z` : "";
+    const xn = x(v.nu);
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Accu en zon, afgelopen 24 uur">
       <defs><linearGradient id="pvg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f2c46d" stop-opacity=".45"/><stop offset="1" stop-color="#f2c46d" stop-opacity="0"/></linearGradient></defs>
-      ${[25, 50, 75].map((v) => `<line x1="${p}" x2="${W - p}" y1="${ys(v)}" y2="${ys(v)}" stroke="rgba(255,244,226,.12)"/><text x="${p - 4}" y="${ys(v) + 3}" text-anchor="end">${v}%</text>`).join("")}
+      ${[25, 50, 75].map((q) => `<line x1="${p}" x2="${W - p}" y1="${ys(q)}" y2="${ys(q)}" stroke="rgba(255,244,226,.12)"/><text x="${p - 4}" y="${ys(q) + 4}" text-anchor="end">${q}%</text>`).join("")}
+      <rect x="${xn}" y="${p - 6}" width="${W - p - xn}" height="${H - p * 2 + 6}" fill="rgba(255,246,232,.04)"/>
+      <text x="${(xn + W - p) / 2}" y="${H / 2}" text-anchor="middle">nog geen metingen</text>
       ${pvD ? `<path d="${pvD}" fill="url(#pvg)"/>` : ""}
-      ${h.soc.length ? `<path d="${pad(h.soc, ys)}" fill="none" stroke="#9fe0a6" stroke-width="2.5"/>` : ""}
-      ${[0, 6, 12, 18, 24].map((u) => `<text x="${x(d0.getTime() + u * 36e5)}" y="${H - 6}" text-anchor="middle">${String(u).padStart(2, "0")}:00</text>`).join("")}
-      <text x="${W - p}" y="14" text-anchor="end"><tspan style="fill:#9fe0a6">— accu %</tspan>  <tspan style="fill:#f2c46d">▮ zon (max ${this._fmtW(maxPv)})</tspan></text>
+      ${soc.length ? `<path d="${pad(soc, ys)}" fill="none" stroke="#9fe0a6" stroke-width="2.5"/>` : ""}
+      ${this._asSvg(as, v, H, p)}
+      <text x="${p}" y="14"><tspan style="fill:#9fe0a6">— accu %</tspan>  <tspan style="fill:#f2c46d">▮ zon (max ${this._fmtW(maxPv)})</tspan></text>
     </svg>`;
   }
+  _prijsReeks() {
+    // toekomst (en vandaag) uit het prijsattribuut, verleden aangevuld uit de geschiedenis van de prijssensor
+    const v = this._venster(); const lijst = this._prijsLijst();
+    const stap = lijst.length > 1 ? Math.min(36e5, lijst[1].t - lijst[0].t) : 9e5;
+    const reeks = lijst.map((q, i) => ({ t: +q.t, e: lijst[i + 1] && lijst[i + 1].t - q.t <= 36e5 ? +lijst[i + 1].t : +q.t + stap, v: q.v }));
+    const eerste = reeks.length ? reeks[0].t : Infinity;
+    const hist = (this._historie?.prijs || []).filter((q) => +q.t < eerste);
+    const oud = hist.map((q, i) => ({ t: +q.t, e: Math.min(hist[i + 1] ? +hist[i + 1].t : eerste, eerste === Infinity ? v.nu : eerste), v: q.v }));
+    return [...oud, ...reeks].filter((q) => q.e > v.a && q.t < v.b).map((q) => ({ ...q, t: Math.max(q.t, v.a), e: Math.min(q.e, v.b) }));
+  }
   _prijsGrafiek() {
-    const pr = this._prijzen(); const W = 720, H = 200, p = 30;
+    const pr = this._prijsReeks();
+    if (!pr.length) return `<div class="note">${this._historie ? "Geen prijzen gevonden in de prijssensor." : "Laden…"}</div>`;
+    const W = 720, H = 210, p = 30, v = this._venster(), as = this._as(v, W, p), x = as.x;
     const max = Math.max(...pr.map((q) => q.v), 0.05), min = Math.min(0, ...pr.map((q) => q.v));
-    const bw = (W - p * 2) / pr.length, y = (v) => H - p - ((v - min) / (max - min)) * (H - p * 2);
+    const y = (q) => H - p - ((q - min) / (max - min)) * (H - p * 2);
     const s = pr.map((q) => q.v).sort((a, b) => a - b), laag = s[Math.floor(s.length / 3)], hoog = s[Math.floor((2 * s.length) / 3)];
-    const nu = Date.now(); let ni = pr.findIndex((q, i) => q.t <= nu && (pr[i + 1]?.t ?? Infinity) > nu);
-    const lijnen = [0.1, 0.2, 0.3, 0.4].filter((v) => v < max).map((v) => `<line x1="${p}" x2="${W - p}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,244,226,.12)"/><text x="${p - 4}" y="${y(v) + 3}" text-anchor="end">${nl(v, 2)}</text>`).join("");
-    const bars = pr.map((q, i) => {
-      const kl = q.v <= laag ? "#9fe0a6" : q.v >= hoog ? "#ff8a7a" : "#f2c46d"; const y0 = y(Math.max(0, q.v)), y1 = y(Math.min(0, q.v));
-      return `<rect x="${(p + i * bw + bw * 0.12).toFixed(1)}" y="${y0.toFixed(1)}" width="${(bw * 0.76).toFixed(1)}" height="${Math.max(1, y1 - y0).toFixed(1)}" rx="2" fill="${kl}" opacity="${i === ni ? 1 : 0.55}"/>`;
+    const lijnen = [0.1, 0.2, 0.3, 0.4, 0.5].filter((q) => q < max).map((q) => `<line x1="${p}" x2="${W - p}" y1="${y(q)}" y2="${y(q)}" stroke="rgba(255,244,226,.12)"/><text x="${p - 4}" y="${y(q) + 4}" text-anchor="end">${nl(q, 2)}</text>`).join("");
+    const bars = pr.map((q) => {
+      const kl = q.v <= laag ? "#9fe0a6" : q.v >= hoog ? "#ff8a7a" : "#f2c46d";
+      const y0 = y(Math.max(0, q.v)), y1 = y(Math.min(0, q.v)), x0 = x(q.t), x1 = x(q.e);
+      const nu = q.t <= v.nu && q.e > v.nu, verleden = q.e <= v.nu;
+      return `<rect x="${(x0 + 0.4).toFixed(1)}" y="${y0.toFixed(1)}" width="${Math.max(0.8, x1 - x0 - 0.8).toFixed(1)}" height="${Math.max(1, y1 - y0).toFixed(1)}" fill="${kl}" opacity="${nu ? 1 : verleden ? 0.3 : 0.6}"/>`;
     }).join("");
-    const ticks = pr.map((q, i) => (q.t.getMinutes() === 0 && q.t.getHours() % 6 === 0 ? `<text x="${p + i * bw}" y="${H - 8}">${String(q.t.getHours()).padStart(2, "0")}:00</text>` : "")).join("");
-    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stroomprijs vandaag">${lijnen}${bars}${ticks}
-      ${ni >= 0 ? `<text x="${p + ni * bw + bw / 2}" y="${y(Math.max(0, pr[ni].v)) - 6}" text-anchor="middle" style="fill:#fff8ee;font-weight:700">nu</text>` : ""}</svg>`;
+    const laatste = pr[pr.length - 1].e;
+    const geenMorgen = laatste < v.b - 36e5 ? `<text x="${(x(laatste) + W - p) / 2}" y="${H / 2}" text-anchor="middle">prijzen morgen nog niet bekend</text>` : "";
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Stroomprijs, 24 uur terug en 24 uur vooruit">${lijnen}${bars}${geenMorgen}${this._asSvg(as, v, H, p)}</svg>`;
   }
 
   _d_warmte() {
@@ -600,6 +713,7 @@ class HuispaneelCard extends HTMLElement {
     const bed = this._st(c.bediening), wp = this._st(c.wp_aan);
     const kv = (label, id, fmt) => (this._st(id) ? `<span>${label}</span><b>${fmt()}</b>` : "");
     return `<div class="panes">
+      <div class="pane wide"><h3>Installatie</h3>${this._wpSvg("groot")}</div>
       <div class="pane"><h3>Thermostaat</h3><div class="kv">
         <span>Ingesteld</span><b>${nl(this._pendingTemp ?? a.temperature, 1)} °C</b>
         <span>Binnen</span><b>${nl(a.current_temperature, 1)} °C</b>
@@ -613,7 +727,11 @@ class HuispaneelCard extends HTMLElement {
         ${kv("Warmte", c.warmte, () => this._fmtW(this._watt(c.warmte)))}
         ${kv("COP", c.cop, () => nl(this._num(c.cop), 1))}
         ${kv("Compressor", c.frequentie, () => nl(this._num(c.frequentie)) + " Hz")}
-        ${kv("Stooklijn", c.stooklijn, () => nl(this._num(c.stooklijn), 1))}</div></div>
+        ${kv("Debiet", c.debiet, () => nl(this._num(c.debiet), 2) + " m³/h")}
+        ${kv("Stooklijn", c.stooklijn, () => nl(this._num(c.stooklijn), 1))}
+        ${kv("Setpoint verwarmen", c.setpoint, () => nl(this._num(c.setpoint)) + " °C")}
+        ${kv("Starts vandaag", c.starts, () => nl(this._num(c.starts)))}
+        ${kv("Verbruik vandaag", c.energie_vandaag, () => nl(this._num(c.energie_vandaag), 2) + " kWh")}</div></div>
       ${wp ? `<div class="pane"><h3>Bediening</h3>
         <div class="lock"><span>Warmtepomp aan</span>
           <button class="switch ${this._aan(c.wp_aan) ? "on" : ""} ${this._confirm === "wp" ? "confirm" : ""}" data-act="wp" aria-pressed="${this._aan(c.wp_aan)}" aria-label="Warmtepomp aan of uit"></button></div>
