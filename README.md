@@ -55,6 +55,14 @@ warmte:
   buiten: sensor.warmtepomp_03_ambient_temperature
   frequentie: sensor.warmtepomp_13_compressor_running_frequency
   stooklijn: number.warmtepomp_53_heating_curve_factor
+  circulatiepomp: binary_sensor.warmtepomp_23_circulation_pump
+  ventilator: binary_sensor.warmtepomp_24_fan_motor
+  verbinding: binary_sensor.warmtepomp_verbinding_warmtepomp
+  setpoint: number.warmtepomp_50_setpoint_heating
+  debiet: sensor.warmtepomp_08_water_flow_rate
+  status: sensor.wp_status            # optioneel
+  starts: sensor.wp_starts_vandaag    # optioneel
+  energie_vandaag: sensor.wp_energie_vandaag  # optioneel
 verlichting:                     # weglaten = alle lampen automatisch
   - light.hoeklampje
   - entity: light.keukenlicht
@@ -85,6 +93,9 @@ hoogte: 100vh                    # optioneel, bijv. als de kopbalk verborgen is
 ### 0.2.0
 - Energie-detail: stroomprijs over 48 uur, 24 uur terug en 24 uur vooruit, met de nu-lijn in het midden. Het verleden komt uit de geschiedenis van de prijssensor, de toekomst uit de prijslijst (morgen zodra Frank Energie die publiceert).
 - Accu en zon over de afgelopen 24 uur op dezelfde tijdas, met dagnamen om middernacht.
+- Warmte: geanimeerde installatie (buitenunit met draaiende ventilator, leidingen met aanvoer/retour, buffervat met temperatuurkleur, circulatiepomp) in de tegel en groot in het detailscherm.
+- Nieuwe ESPHome-entiteiten als standaard: circulatiepomp, ventilator, verbinding, setpoint verwarmen, debiet. Optioneel uit het warmtepomp-package: status ("Pendelt"), starts en verbruik vandaag.
+- Animaties lopen naadloos door als de kaart nieuwe waarden tekent.
 
 ### 0.1.1
 - Music Assistant-spelers worden nu ook gevonden als de app geen platforminformatie meegeeft (entiteitenregister wordt opgevraagd).

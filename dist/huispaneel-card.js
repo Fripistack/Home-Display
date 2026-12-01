@@ -23,6 +23,14 @@ const HP_STANDAARD = {
     wp_aan: "switch.warmtepomp_warmtepomp_aan",
     bediening: "switch.warmtepomp_bediening_toestaan",
     compressor: "binary_sensor.warmtepomp_22_compressor",
+    circulatiepomp: "binary_sensor.warmtepomp_23_circulation_pump",
+    ventilator: "binary_sensor.warmtepomp_24_fan_motor",
+    verbinding: "binary_sensor.warmtepomp_verbinding_warmtepomp",
+    setpoint: "number.warmtepomp_50_setpoint_heating",
+    debiet: "sensor.warmtepomp_08_water_flow_rate",
+    status: "sensor.wp_status",          // optioneel (package): toont "Pendelt"
+    starts: "sensor.wp_starts_vandaag",  // optioneel (package)
+    energie_vandaag: "sensor.wp_energie_vandaag", // optioneel (package)
     cop: "sensor.warmtepomp_42_cop_compressor",
     vermogen: "sensor.warmtepomp_44_power_input",
     warmte: "sensor.warmtepomp_43_heat_output",
@@ -143,13 +151,26 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 .switch.on{background:var(--gold-deep)}.switch.on::after{transform:translateX(24px)}
 .switch.confirm{background:rgba(255,138,122,.5)}
 .note{color:var(--ink-faint);font-size:12px}
+.wp{width:100%;display:block}.wp.klein{max-height:120px}.wp.groot{max-height:300px}
+.wp text{font-family:var(--fb);fill:var(--ink)}
+.wp .zacht{fill:var(--ink-faint)}
+.wp .spin{animation:spin var(--d,1.2s) linear infinite;transform-origin:0 0}
+.wp .stil{animation-play-state:paused}
+.wp .str{stroke-dasharray:5 9;animation:run .9s linear infinite}
+.wp .bub{animation:bubble 3s ease-in infinite}
+.wp .led{animation:led 1.6s ease-in-out infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes bubble{0%{transform:translateY(0);opacity:0}20%{opacity:.8}100%{transform:translateY(-60px);opacity:0}}
+@keyframes led{50%{opacity:.35}}
 .mis{color:var(--warn);font-size:12px;line-height:1.4}
 .toast{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;padding:12px 18px;border-radius:14px;background:rgba(40,20,10,.92);border:1px solid rgba(255,138,122,.5);color:var(--ink);font-weight:600;max-width:90%;display:none}
 .toast.show{display:block}
 @media (max-width:900px){.grid{grid-template-rows:none}.t-energy,.t-heat,.t-music,.t-light{grid-column:1/-1;grid-row:auto}.clock{font-size:36px}}
-@media (prefers-reduced-motion:reduce){canvas.fur,.pulse{animation:none}.sheet,.sheet-wrap,.tile{transition:none}}
+@media (prefers-reduced-motion:reduce){canvas.fur,.pulse,.wp .spin,.wp .str,.wp .bub,.wp .led{animation:none}.sheet,.sheet-wrap,.tile{transition:none}}
 `;
 
+// Negatieve animation-delay op basis van de klok: animaties lopen naadloos door als de kaart opnieuw tekent.
+const fase = (duur, extra = 0) => `animation-delay:-${(((Date.now() / 1000) + extra) % duur).toFixed(2)}s;`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nl = (v, d = 0) => (v == null || isNaN(v) ? "–" : Number(v).toLocaleString("nl-NL", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const merge = (a, b) => {
@@ -425,7 +446,7 @@ class HuispaneelCard extends HTMLElement {
     const lijn = (w, omgekeerd) => {
       if (w == null || Math.abs(w) < 20) return 'class="pulse off"';
       const sp = Math.max(0.5, 2.8 - Math.min(Math.abs(w), 4000) / 1800);
-      return `class="pulse ${(w < 0) !== !!omgekeerd ? "rev" : ""}" style="--sp:${sp.toFixed(2)}s"`;
+      return `class="pulse ${(w < 0) !== !!omgekeerd ? "rev" : ""}" style="--sp:${sp.toFixed(2)}s;${fase(+sp.toFixed(2))}"`;
     };
     const accuTekst = e.accu == null ? "" : e.accu > 20 ? "Accu laadt" : e.accu < -20 ? "Accu levert" : "Accu rust";
     const netTekst = e.net == null ? "" : e.net > 20 ? "Van het net" : e.net < -20 ? "Naar het net" : "Net in balans";
@@ -462,10 +483,63 @@ class HuispaneelCard extends HTMLElement {
 
   _wpStatus() {
     const c = this._cfg.warmte;
+    if (this._st(c.verbinding)?.state === "off") return { t: "Geen verbinding", k: "off" };
     if (this._st(c.wp_aan) && !this._aan(c.wp_aan)) return { t: "Warmtepomp uit", k: "off" };
+    if (this._st(c.status)?.state === "Pendelt") return { t: "Pendelt", k: "idle" };
     if (this._aan(c.compressor)) return { t: "Compressor draait", k: "" };
     if (this._st(c.compressor)) return { t: "Warmtepomp in rust", k: "idle" };
     return { t: "Warmtepomp", k: "off" };
+  }
+  _wpSvg(maat) {
+    const c = this._cfg.warmte;
+    const p = this._watt(c.vermogen) ?? 0, hz = this._num(c.frequentie) ?? 0;
+    const tA = this._num(c.aanvoer), tR = this._num(c.retour), sp = this._num(c.setpoint);
+    const run = this._aan(c.compressor), fan = this._aan(c.ventilator) || run;
+    const circ = this._st(c.circulatiepomp) ? this._aan(c.circulatiepomp) : run;
+    // koud = ijsblauw, lauw = goud, heet = koraal (past bij het panterthema)
+    const kleur = (t) => {
+      const f = Math.min(1, Math.max(0, ((t ?? 20) - 20) / 22));
+      const [a, b, q] = f < 0.5 ? [[142, 197, 255], [242, 196, 109], f * 2] : [[242, 196, 109], [255, 138, 122], (f - 0.5) * 2];
+      return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * q)).join(",")})`;
+    };
+    const fanD = Math.max(0.35, 2.6 - hz / 35).toFixed(2);
+    const lvl = Math.min(1, Math.max(0.12, ((tA ?? 20) - 18) / 22));
+    const top = 14, th = 116, fh = th * lvl, id = "tk" + maat;
+    const blad = [0, 120, 240].map((r) => `<ellipse cx="0" cy="-15" rx="8" ry="16" transform="rotate(${r})" fill="#f2c46d" opacity=".85"/>`).join("");
+    const rooster = [0, 1, 2, 3, 4, 5, 6].map((i) => `<line x1="104" x2="120" y1="${34 + i * 11}" y2="${34 + i * 11}" stroke="rgba(255,240,215,.3)" stroke-width="2" stroke-linecap="round"/>`).join("");
+    const bel = run ? [0, 1, 2].map((i) => `<circle class="bub" cx="${222 + i * 14}" cy="${top + th - 8}" r="2.5" fill="#fff8ee" style="${fase(3, i)}"/>`).join("") : "";
+    const glas = 'fill="rgba(255,246,232,.10)" stroke="rgba(255,240,215,.45)" stroke-width="1.5"';
+    const stroom = (d) => (circ ? `<path class="str" style="${fase(0.9)}" d="${d}" stroke="#fff8ee" stroke-width="2" fill="none" opacity=".85"/>` : "");
+    const f1 = (v) => (v == null ? "–" : nl(v, 1) + "°");
+    return `<svg class="wp ${maat}" viewBox="0 0 340 156" role="img" aria-label="Warmtepomp, buffervat en circulatiepomp">
+      <defs><clipPath id="${id}"><rect x="200" y="${top}" width="64" height="${th}" rx="30"/></clipPath>
+        <linearGradient id="${id}g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${kleur(tA)}"/><stop offset="1" stop-color="${kleur(tR)}"/></linearGradient></defs>
+      <rect x="6" y="16" width="122" height="104" rx="16" ${glas}/>
+      <circle cx="56" cy="68" r="38" fill="rgba(0,0,0,.18)" stroke="rgba(255,240,215,.35)" stroke-width="1.5"/>
+      <g transform="translate(56 68)"><g class="spin ${fan ? "" : "stil"}" style="--d:${fanD}s;${fase(+fanD)}">${blad}<circle r="5" fill="#fff8ee"/></g></g>
+      ${rooster}
+      <circle class="${run ? "led" : ""}" style="${fase(1.6)}" cx="116" cy="26" r="4" fill="${run ? "#9fe0a6" : "rgba(255,244,226,.3)"}"/>
+      <text x="67" y="146" text-anchor="middle" font-size="14" font-weight="700">${nl(p)} W · ${nl(hz)} Hz</text>
+      <path d="M128 44 H200" stroke="#ff8a7a" stroke-width="6" stroke-linecap="round"/>
+      <path d="M200 100 H128" stroke="#8ec5ff" stroke-width="6" stroke-linecap="round"/>
+      ${stroom("M128 44 H200")}${stroom("M200 100 H128")}
+      <text class="zacht" x="164" y="35" text-anchor="middle" font-size="10">${tA == null ? "" : f1(tA)}</text>
+      <text class="zacht" x="164" y="118" text-anchor="middle" font-size="10">${tR == null ? "" : f1(tR)}</text>
+      <g clip-path="url(#${id})"><rect x="200" y="${top}" width="64" height="${th}" fill="rgba(0,0,0,.2)"/>
+        <rect x="200" y="${(top + th - fh).toFixed(1)}" width="64" height="${fh.toFixed(1)}" fill="url(#${id}g)" opacity=".8"/>${bel}</g>
+      <rect x="200" y="${top}" width="64" height="${th}" rx="30" fill="none" stroke="rgba(255,240,215,.55)" stroke-width="1.5"/>
+      <path d="M212 ${top + 14} Q206 ${top + 40} 210 ${top + 70}" stroke="rgba(255,255,255,.45)" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <text x="232" y="70" text-anchor="middle" font-size="17" font-weight="800">${f1(tA)}</text>
+      <text x="232" y="87" text-anchor="middle" font-size="10" opacity=".85">setpoint ${sp == null ? "–" : nl(sp) + "°"}</text>
+      <text class="zacht" x="232" y="148" text-anchor="middle" font-size="10">buffer 100 L</text>
+      <path d="M264 44 H300 V55" stroke="#ff8a7a" stroke-width="5" fill="none"/>
+      <path d="M300 81 V100 H318" stroke="#ff8a7a" stroke-width="5" fill="none"/>
+      ${stroom("M264 44 H300 V55")}${stroom("M300 81 V100 H318")}
+      <circle cx="300" cy="68" r="13" fill="rgba(255,246,232,.12)" stroke="${circ ? "#f2c46d" : "rgba(255,240,215,.35)"}" stroke-width="2"/>
+      <g transform="translate(300 68)"><path class="spin ${circ ? "" : "stil"}" style="--d:1s;${fase(1)}" d="M0 -8 L7 4 L-7 4 Z" fill="${circ ? "#f2c46d" : "rgba(255,244,226,.35)"}"/></g>
+      <path d="M318 112 L328 103 L338 112 V124 H318 Z" fill="none" stroke="#fff8ee" stroke-width="2" stroke-linejoin="round"/>
+      <text class="zacht" x="328" y="140" text-anchor="middle" font-size="10">huis</text>
+    </svg>`;
   }
   _tWarmte() {
     const c = this._cfg.warmte, t = this._st(c.thermostaat), a = t?.attributes || {};
@@ -477,6 +551,7 @@ class HuispaneelCard extends HTMLElement {
         <button class="round" data-act="temp" data-d="-1" aria-label="Lager">−</button>
         <div><div class="big">${nl(set, 1)}<small>°C</small></div><div class="more">Binnen nu ${nl(a.current_temperature, 1)} °C</div></div>
         <button class="round" data-act="temp" data-d="1" aria-label="Hoger">+</button></div>` : `<div class="more">Thermostaat ${esc(c.thermostaat)} niet gevonden</div>`}
+      ${this._wpSvg("klein")}
       <div class="row">
         <div class="stat"><b>${nl(this._num(c.cop), 1)}</b><span>COP</span></div>
         <div class="stat"><b>${this._fmtW(this._watt(c.vermogen))}</b><span>Verbruik</span></div>
@@ -638,6 +713,7 @@ class HuispaneelCard extends HTMLElement {
     const bed = this._st(c.bediening), wp = this._st(c.wp_aan);
     const kv = (label, id, fmt) => (this._st(id) ? `<span>${label}</span><b>${fmt()}</b>` : "");
     return `<div class="panes">
+      <div class="pane wide"><h3>Installatie</h3>${this._wpSvg("groot")}</div>
       <div class="pane"><h3>Thermostaat</h3><div class="kv">
         <span>Ingesteld</span><b>${nl(this._pendingTemp ?? a.temperature, 1)} °C</b>
         <span>Binnen</span><b>${nl(a.current_temperature, 1)} °C</b>
@@ -651,7 +727,11 @@ class HuispaneelCard extends HTMLElement {
         ${kv("Warmte", c.warmte, () => this._fmtW(this._watt(c.warmte)))}
         ${kv("COP", c.cop, () => nl(this._num(c.cop), 1))}
         ${kv("Compressor", c.frequentie, () => nl(this._num(c.frequentie)) + " Hz")}
-        ${kv("Stooklijn", c.stooklijn, () => nl(this._num(c.stooklijn), 1))}</div></div>
+        ${kv("Debiet", c.debiet, () => nl(this._num(c.debiet), 2) + " m³/h")}
+        ${kv("Stooklijn", c.stooklijn, () => nl(this._num(c.stooklijn), 1))}
+        ${kv("Setpoint verwarmen", c.setpoint, () => nl(this._num(c.setpoint)) + " °C")}
+        ${kv("Starts vandaag", c.starts, () => nl(this._num(c.starts)))}
+        ${kv("Verbruik vandaag", c.energie_vandaag, () => nl(this._num(c.energie_vandaag), 2) + " kWh")}</div></div>
       ${wp ? `<div class="pane"><h3>Bediening</h3>
         <div class="lock"><span>Warmtepomp aan</span>
           <button class="switch ${this._aan(c.wp_aan) ? "on" : ""} ${this._confirm === "wp" ? "confirm" : ""}" data-act="wp" aria-pressed="${this._aan(c.wp_aan)}" aria-label="Warmtepomp aan of uit"></button></div>
