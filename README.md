@@ -7,7 +7,7 @@
 
 Dashboardkaart voor Home Assistant om een tablet als vaste huisbediening te gebruiken. Eén scherm voor energie (zon, accu, net, stroomprijs), warmte (thermostaat en warmtepomp), verlichting en muziek via Music Assistant. Thema: pantherprint met liquid glass. Elke tegel opent een detailscherm.
 
-**Versie: 0.1.1**
+**Versie: 0.2.0**
 
 ## Installatie
 
@@ -27,7 +27,7 @@ views:
 
 Alle entiteiten van dit huis staan als standaard in de kaart. Wijkt iets af, vul dan alleen dat deel in (zie hieronder).
 
-Zonder HACS: zet `dist/huispaneel-card.js` in `/config/www/huispaneel/` en voeg bij Dashboards → ⋮ → *Resources* toe: `/local/huispaneel/huispaneel-card.js?v=0.1.1` (JavaScript-module).
+Zonder HACS: zet `dist/huispaneel-card.js` in `/config/www/huispaneel/` en voeg bij Dashboards → ⋮ → *Resources* toe: `/local/huispaneel/huispaneel-card.js?v=0.2.0` (JavaScript-module).
 
 ## Alle instellingen (alleen invullen wat afwijkt)
 ```yaml
@@ -73,7 +73,7 @@ hoogte: 100vh                    # optioneel, bijv. als de kopbalk verborgen is
 - **Thermostaat**: +/− in stappen van 0,5 °C; wordt na 1,2 s in één keer naar de T6 gestuurd.
 - **Warmtepomp aan/uit**: twee keer tikken. De kaart zet *Bediening toestaan* alleen tijdens het schakelen aan en daarna direct weer uit.
 - **Muziek** (Music Assistant): speakers aantikken = groeperen/loskoppelen, volume per speaker, ⇄ = wachtrij naar die speaker verplaatsen. Tabbladen Radio / Playlists / Albums tonen je **favorieten** uit Music Assistant; *Zoeken* doorzoekt alles. *Radiomodus* laat na een nummer of playlist doorspelen met vergelijkbare muziek.
-- **Energie-detail**: accu % en zon van vandaag (uit de geschiedenis) en de stroomprijzen van vandaag als de prijssensor een prijslijst heeft.
+- **Energie-detail**: stroomprijs 24 uur terug en 24 uur vooruit (nu in het midden), en accu % en zon van de afgelopen 24 uur op dezelfde tijdas.
 
 ## Tablet als vaste huisbediening
 - Open het dashboard in de Home Assistant-app of in *Fully Kiosk Browser* (Android).
@@ -81,6 +81,10 @@ hoogte: 100vh                    # optioneel, bijv. als de kopbalk verborgen is
 - Scherm laten aanblijven: in de HA-app (Android) via Instellingen → *Scherm aan houden*, op iPad via Instellingen → Scherm → Automatisch vergrendelen: Nooit.
 
 ## Versiegeschiedenis
+
+### 0.2.0
+- Energie-detail: stroomprijs over 48 uur, 24 uur terug en 24 uur vooruit, met de nu-lijn in het midden. Het verleden komt uit de geschiedenis van de prijssensor, de toekomst uit de prijslijst (morgen zodra Frank Energie die publiceert).
+- Accu en zon over de afgelopen 24 uur op dezelfde tijdas, met dagnamen om middernacht.
 
 ### 0.1.1
 - Music Assistant-spelers worden nu ook gevonden als de app geen platforminformatie meegeeft (entiteitenregister wordt opgevraagd).
