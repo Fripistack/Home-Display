@@ -31,8 +31,8 @@ const HP_STANDAARD = {
     status: "sensor.wp_status",          // optioneel (package): toont "Pendelt"
     starts: "sensor.wp_starts_vandaag",  // optioneel (package)
     energie_vandaag: "sensor.wp_energie_vandaag", // optioneel (package)
-    cop: "sensor.technische_ruimte_warmtepomp_42_cop_compressor",
-    vermogen: "sensor.technische_ruimte_warmtepomp_44_power_input",
+    cop: "sensor.technische_ruimte_warmtepomp_42_cop",
+    vermogen: "sensor.meterkast_kwh_meter_wp_vermogen",
     warmte: "sensor.technische_ruimte_warmtepomp_43_heat_output",
     aanvoer: "sensor.technische_ruimte_warmtepomp_02_outlet_water_temperature",
     retour: "sensor.technische_ruimte_warmtepomp_01_inlet_water_temperature",
