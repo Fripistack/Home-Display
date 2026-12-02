@@ -7,7 +7,7 @@
 
 Dashboardkaart voor Home Assistant om een tablet als vaste huisbediening te gebruiken. Eén scherm voor energie (zon, accu, net, stroomprijs), warmte (thermostaat en warmtepomp), verlichting en muziek via Music Assistant. Thema: pantherprint met liquid glass. Elke tegel opent een detailscherm.
 
-**Versie: 0.3.0**
+**Versie: 0.3.1**
 
 ## Installatie
 
@@ -96,6 +96,10 @@ hoogte: 100vh                    # optioneel, bijv. als de kopbalk verborgen is
 - Scherm laten aanblijven: in de HA-app (Android) via Instellingen → *Scherm aan houden*, op iPad via Instellingen → Scherm → Automatisch vergrendelen: Nooit.
 
 ## Versiegeschiedenis
+
+### 0.3.1
+- Startscherm compacter: tegels zijn zo hoog als hun inhoud, dus geen lege ruimte meer in Energie en Muziek.
+- Energie-tegel: vooruitblik op de komende 12 uur (prijs gekleurd naar planner-modus, geplande accu als stippellijn).
 
 ### 0.3.0
 - Energie-detail: nieuwe plan-grafiek met de Batterij Planner (prijs per modus, accu gemeten en gepland). Prijzen van morgen worden nu gelezen (`total_price_eur_kwh` en `sensor.frank_prices_tomorrow`).
