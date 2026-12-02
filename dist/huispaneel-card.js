@@ -3,7 +3,7 @@
  * Thema: pantherprint + liquid glass. Eén scherm voor energie, warmte, verlichting en muziek (Music Assistant).
  * Versie: zie HP_VERSIE hieronder.
  */
-const HP_VERSIE = "0.2.0";
+const HP_VERSIE = "0.3.0";
 
 const HP_STANDAARD = {
   weer: "weather.forecast_thuis",
@@ -17,6 +17,8 @@ const HP_STANDAARD = {
     net_afname_positief: true,
     huis: "",                   // W; leeg = berekend uit zon + net - accu
     accu_capaciteit_kwh: 16,
+    planner: "sensor.batterij_planner_modus", // Batterij Planner: plan per kwartier (attribuut slots)
+    prijs_morgen: "sensor.frank_prices_tomorrow", // optioneel: prijzen van morgen (attribuut prices)
   },
   warmte: {
     thermostaat: "climate.thermostaat_t6_thermostat",
@@ -39,12 +41,16 @@ const HP_STANDAARD = {
     buiten: "sensor.technische_ruimte_warmtepomp_03_ambient_temperature",
     frequentie: "sensor.technische_ruimte_warmtepomp_13_compressor_running_frequency",
     stooklijn: "number.technische_ruimte_warmtepomp_53_heating_curve_factor",
+    weerafhankelijk: "switch.technische_ruimte_warmtepomp_59_weather_compensation",
+    doel_min: 20,                 // ondergrens watertemperatuur volgens stooklijn
+    doel_max: 55,                 // bovengrens
   },
   verlichting: null,            // null = automatisch alle lampen; of lijst entity-id's / {entity, naam}
   muziek: {
     spelers: null,              // null = automatisch alle Music Assistant-spelers
     standaard: "",              // speler die getoond wordt als er niets speelt
     config_entry_id: "",        // leeg = automatisch opzoeken
+    gebruikers: null,           // null = automatisch alle Spotify-accounts; of [{naam, spotify: media_player.spotify_x}]
   },
 };
 
@@ -61,21 +67,21 @@ const HP_CSS = `
 canvas.fur{position:absolute;inset:-6%;width:112%;height:112%;z-index:0;animation:drift 60s ease-in-out infinite alternate}
 @keyframes drift{from{transform:translate(0,0) scale(1)}to{transform:translate(-2%,-1.5%) scale(1.03)}}
 .shade{position:absolute;inset:0;z-index:1;background:radial-gradient(120% 90% at 20% 10%,rgba(20,12,6,.25),rgba(12,7,3,.72) 70%),linear-gradient(180deg,rgba(10,6,3,.15),rgba(10,6,3,.55))}
-.app{position:relative;z-index:2;min-height:inherit;display:flex;flex-direction:column;gap:18px;padding:18px max(16px,env(safe-area-inset-right,0px)) 22px max(16px,env(safe-area-inset-left,0px));max-width:1400px;margin:0 auto}
+.app{position:relative;z-index:2;min-height:inherit;display:flex;flex-direction:column;gap:14px;padding:14px max(16px,env(safe-area-inset-right,0px)) 22px max(16px,env(safe-area-inset-left,0px));max-width:1400px;margin:0 auto}
 .glass{position:relative;background:linear-gradient(140deg,var(--glass-hi),var(--glass) 45%,rgba(255,246,232,.05));-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%);border:1px solid var(--edge);border-radius:28px;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -12px 30px rgba(255,220,170,.05),0 22px 50px rgba(0,0,0,.38);overflow:hidden}
 .glass::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(80% 50% at 15% 0%,rgba(255,255,255,.28),transparent 60%),radial-gradient(60% 40% at 100% 100%,rgba(242,196,109,.14),transparent 70%)}
 .glass>*{position:relative}
 button{font:inherit;color:inherit}
-.tile{cursor:pointer;padding:20px 22px;display:flex;flex-direction:column;gap:14px;min-width:0;transition:transform .25s cubic-bezier(.2,.8,.2,1)}
+.tile{cursor:pointer;padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:0;transition:transform .25s cubic-bezier(.2,.8,.2,1)}
 .tile:active{transform:scale(.99)}
 :focus-visible{outline:2px solid var(--gold);outline-offset:3px}
-.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:14px 22px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 18px}
 .clock{font-family:var(--fd);font-weight:800;font-size:44px;letter-spacing:-.02em;line-height:1;font-variant-numeric:tabular-nums}
 .date{color:var(--ink-soft);font-size:14px;margin-top:4px}
 .pills{display:flex;gap:10px;flex-wrap:wrap}
 .pill{display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:999px;background:rgba(255,246,232,.10);border:1px solid rgba(255,240,215,.22);font-weight:600;font-size:14px;white-space:nowrap}
 .dot{width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 10px currentColor}
-.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:1fr 1fr auto;gap:18px;flex:1}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:1fr 1fr auto;gap:14px;flex:1}
 .t-energy{grid-column:1/8;grid-row:1/3}.t-heat{grid-column:8/13}.t-music{grid-column:8/13}.t-light{grid-column:1/13}
 .head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .label{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -86,7 +92,7 @@ button{font:inherit;color:inherit}
 .stat{display:flex;flex-direction:column;gap:3px;min-width:0}
 .stat b{font-family:var(--fd);font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
 .stat span{font-size:12px;color:var(--ink-soft)}
-.flow{flex:1;min-height:230px}.flow svg{width:100%;height:100%;display:block}
+.flow{flex:1;min-height:260px}.flow svg{width:100%;height:100%;display:block}
 .ring{fill:rgba(255,246,232,.12);stroke:rgba(255,240,215,.45);stroke-width:1.2}
 .node text{fill:var(--ink);font-family:var(--fb)}
 .wire{fill:none;stroke:rgba(255,240,215,.18);stroke-width:3}
@@ -119,13 +125,13 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 .lamp.confirm{background:rgba(255,138,122,.25);border-color:rgba(255,138,122,.6)}
 .sheet-wrap{position:absolute;inset:0;z-index:20;display:flex;align-items:flex-end;justify-content:center;background:rgba(8,5,2,.35);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .3s}
 .sheet-wrap.open{opacity:1;pointer-events:auto}
-.sheet{width:min(1180px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;margin-bottom:16px;padding:24px 26px 28px;transform:translateY(40px) scale(.98);transition:transform .45s cubic-bezier(.2,.9,.2,1);background:linear-gradient(140deg,rgba(60,38,18,.6),rgba(30,18,8,.6))}
+.sheet{width:min(1180px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;margin-bottom:12px;padding:18px 18px 22px;transform:translateY(40px) scale(.98);transition:transform .45s cubic-bezier(.2,.9,.2,1);background:linear-gradient(140deg,rgba(60,38,18,.6),rgba(30,18,8,.6))}
 .sheet-wrap.open .sheet{transform:none}
 .sheet-head{display:flex;align-items:center;gap:14px;margin-bottom:18px}
 .sheet-head h2{font-family:var(--fd);font-weight:800;font-size:32px;margin:0;letter-spacing:-.02em}
 .back{height:48px;padding:0 18px;border-radius:999px;border:1px solid var(--edge);background:rgba(255,246,232,.12);font-weight:700;cursor:pointer}
-.panes{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
-.pane{padding:18px 20px;border-radius:22px;background:rgba(255,246,232,.07);border:1px solid rgba(255,240,215,.18);display:flex;flex-direction:column;gap:12px;min-width:0}
+.panes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px}
+.pane{padding:14px 16px;border-radius:20px;background:rgba(255,246,232,.07);border:1px solid rgba(255,240,215,.18);display:flex;flex-direction:column;gap:12px;min-width:0}
 .pane.wide{grid-column:1/-1}
 .pane h3{margin:0;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
 .kv{display:grid;grid-template-columns:1fr auto;gap:8px 16px;font-variant-numeric:tabular-nums}
@@ -151,7 +157,22 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 .switch.on{background:var(--gold-deep)}.switch.on::after{transform:translateX(24px)}
 .switch.confirm{background:rgba(255,138,122,.5)}
 .note{color:var(--ink-faint);font-size:12px}
-.wp{width:100%;display:block}.wp.klein{max-height:120px}.wp.groot{max-height:300px}
+.bars{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:10px}
+.bar{position:relative;height:58px;border-radius:18px;overflow:hidden;border:1px solid rgba(255,240,215,.22);background:rgba(255,246,232,.07);touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:0 16px;font-weight:700}
+.bar .fill{position:absolute;inset:0 auto 0 0;width:var(--p,0%);background:linear-gradient(90deg,rgba(217,154,58,.55),rgba(242,196,109,.75));transition:width .15s}
+.bar.uit .fill{background:rgba(255,246,232,.10)}
+.bar.sleept .fill{transition:none}
+.bar>span,.bar>b,.bar>i{position:relative}
+.bar>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar>b{font-variant-numeric:tabular-nums}
+.bar>i{width:14px;height:14px;border-radius:50%;background:rgba(255,246,232,.3);flex:none}
+.bar.aan>i{background:#fff8ee;box-shadow:0 0 10px var(--gold)}
+.bar.lid{border-color:rgba(242,196,109,.7)}
+.hint{color:var(--ink-faint);font-size:12px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--ink-soft)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.wp{width:100%;display:block}.wp.klein{max-height:200px}.wp.groot{max-height:440px}
 .wp text{font-family:var(--fb);fill:var(--ink)}
 .wp .zacht{fill:var(--ink-faint)}
 .wp .spin{animation:spin var(--d,1.2s) linear infinite;transform-origin:0 0}
@@ -245,9 +266,15 @@ class HuispaneelCard extends HTMLElement {
     r.addEventListener("click", (e) => this._klik(e));
     r.addEventListener("input", (e) => this._invoer(e));
     r.addEventListener("change", (e) => this._wijzig(e));
-    r.addEventListener("pointerdown", (e) => { if (e.composedPath()[0]?.matches?.("input[type=range]")) { this._drag = true; this._busyUntil = Date.now() + 60000; } });
-    const los = () => { if (this._drag) { this._drag = false; this._busyUntil = Date.now() + 1500; } };
-    r.addEventListener("pointerup", los); r.addEventListener("pointercancel", los);
+    r.addEventListener("pointerdown", (e) => {
+      if (e.composedPath()[0]?.matches?.("input[type=range]")) { this._drag = true; this._busyUntil = Date.now() + 60000; }
+      const bar = e.composedPath().find((el) => el.dataset?.bar);
+      if (bar) this._balkStart(e, bar);
+    });
+    r.addEventListener("pointermove", (e) => this._balkBeweeg(e));
+    r.addEventListener("pointerup", (e) => this._balkEinde(e));
+    r.addEventListener("pointercancel", () => { if (this._balk) { this._balk.el.classList.remove("sleept"); this._balk = null; this._busyUntil = Date.now() + 500; } });
+
     r.addEventListener("keydown", (e) => {
       if (e.key === "Escape") this._sluit();
       if (e.key === "Enter" && e.target.id === "zoek") this._zoek();
@@ -349,7 +376,8 @@ class HuispaneelCard extends HTMLElement {
     let net = this._watt(c.net); if (net != null && !c.net_afname_positief) net = -net;
     let huis = this._watt(c.huis);
     if (huis == null && net != null) huis = Math.max(0, pv + net - (accu ?? 0));
-    return { pv, accu, net, huis, soc: this._num(c.accu_soc) };
+    const wp = this._watt(this._cfg.warmte.vermogen);
+    return { pv, accu, net, huis, wp, soc: this._num(c.accu_soc) };
   }
   _prijzen() {
     const out = this._prijsLijst(); if (!out.length) return [];
@@ -360,16 +388,26 @@ class HuispaneelCard extends HTMLElement {
   _prijsLijst() {
     const s = this._st(this._cfg.prijs); if (!s) return [];
     const a = s.attributes;
+    return this._prijsUit(s);
+  }
+  _prijsUit(s) {
+    const a = s?.attributes || {};
     for (const key of ["prices", "prices_today", "today_prices", "raw_today", "forecast", "prices_today_full"]) {
       const arr = a[key]; if (!Array.isArray(arr) || !arr.length) continue;
       const out = arr.map((p) => {
         const van = p.from || p.start || p.start_time || p.time || p.datetime;
-        const v = p.price ?? p.value ?? p.total ?? p.price_ct;
+        const v = p.total_price_eur_kwh ?? p.price ?? p.value ?? p.total ?? p.price_ct;
         return van != null && v != null ? { t: new Date(van), v: +v } : null;
       }).filter((p) => p && !isNaN(p.t));
       if (out.length) return out.sort((a, b) => a.t - b.t);
     }
     return [];
+  }
+  _plan() {
+    // Batterij Planner: slots = [start_ms, code, soc_%, afnameprijs, terugleverprijs, pv_W, verbruik_W, vermogen_%]
+    const sl = this._st(this._cfg.energie.planner)?.attributes?.slots;
+    if (!Array.isArray(sl)) return [];
+    return sl.filter((x) => Array.isArray(x) && x.length >= 4).map((x) => ({ t: +x[0], e: +x[0] + 9e5, code: x[1], soc: x[2], v: x[3], pv: x[5], ld: x[6] }));
   }
   _prijsNiveau(nu) {
     if (nu == null) return { tekst: "", kleur: "var(--ink-faint)" };
@@ -442,42 +480,50 @@ class HuispaneelCard extends HTMLElement {
   }
 
   _tEnergie() {
-    const e = this._energie();
+    const e = this._energie(), c = this._cfg.energie;
     const lijn = (w, omgekeerd) => {
       if (w == null || Math.abs(w) < 20) return 'class="pulse off"';
       const sp = Math.max(0.5, 2.8 - Math.min(Math.abs(w), 4000) / 1800);
-      return `class="pulse ${(w < 0) !== !!omgekeerd ? "rev" : ""}" style="--sp:${sp.toFixed(2)}s;${fase(+sp.toFixed(2))}"`;
+      const d = +(Math.round(sp * 4) / 4).toFixed(2);
+      return `class="pulse ${(w < 0) !== !!omgekeerd ? "rev" : ""}" style="--sp:${d}s;${fase(d)}"`;
     };
-    const accuTekst = e.accu == null ? "" : e.accu > 20 ? "Accu laadt" : e.accu < -20 ? "Accu levert" : "Accu rust";
-    const netTekst = e.net == null ? "" : e.net > 20 ? "Van het net" : e.net < -20 ? "Naar het net" : "Net in balans";
+    const W = (v) => this._fmtW(v == null ? null : Math.abs(v));
+    const accuTekst = e.accu == null ? "" : e.accu > 20 ? "laadt " + W(e.accu) : e.accu < -20 ? "levert " + W(e.accu) : "rust";
+    const netTekst = e.net == null ? "" : e.net > 20 ? "afname " + W(e.net) : e.net < -20 ? "terug " + W(e.net) : "in balans";
+    const heeftWp = e.wp != null;
+    const huisExcl = e.huis == null ? null : heeftWp ? Math.max(0, e.huis - e.wp) : e.huis;
     const socKleur = e.soc == null ? "#fff8ee" : e.soc < 20 ? "#ff8a7a" : e.soc < 50 ? "#ffcf6b" : "#9fe0a6";
     const socH = e.soc == null ? 0 : Math.max(2, (e.soc / 100) * 28);
+    const label = (naam, waarde) => `<text y="54" text-anchor="middle" font-size="17" font-weight="800">${naam}</text>
+      <text y="74" text-anchor="middle" font-size="15" class="zw">${waarde}</text>`;
     return `<div class="tile glass t-energy" data-open="energie" role="button" tabindex="0">
-      <div class="head"><span class="label">Energie</span><span class="more">Details ›</span></div>
-      <div class="row">
-        <div class="stat"><b>${this._fmtW(e.pv)}</b><span>Zon nu</span></div>
-        ${e.huis != null ? `<div class="stat"><b>${this._fmtW(e.huis)}</b><span>Huis verbruikt</span></div>` : ""}
-        ${e.accu != null ? `<div class="stat"><b>${this._fmtW(Math.abs(e.accu))}</b><span>${accuTekst}</span></div>` : ""}
-        ${e.net != null ? `<div class="stat"><b>${this._fmtW(Math.abs(e.net))}</b><span>${netTekst}</span></div>` : ""}
-      </div>
-      ${this._ontbreekt([this._cfg.energie.pv, this._cfg.energie.accu_soc, this._cfg.energie.accu_vermogen, this._cfg.energie.net, this._cfg.energie.huis])}
-      <div class="flow"><svg viewBox="0 0 560 260" role="img" aria-label="Stroomschema">
-        <path class="wire" d="M280 86 L280 166"/><path class="wire" d="M124 200 L246 200"/><path class="wire" d="M314 200 L436 200"/>
-        <path ${lijn(e.pv)} d="M280 86 L280 166"/>
-        <path ${lijn(e.accu == null ? null : -e.accu)} d="M124 200 L246 200"/>
-        <path ${lijn(e.net)} d="M436 200 L314 200"/>
-        <g class="node" transform="translate(280 50)"><circle class="ring" r="36"/><circle r="13" fill="#f2c46d"/>
-          <g stroke="#f2c46d" stroke-width="3" stroke-linecap="round"><path d="M0 -24v-6M0 24v6M-24 0h-6M24 0h6M17 -17l4 -4M-17 17l-4 4M17 17l4 4M-17 -17l-4 -4"/></g></g>
-        <g class="node" transform="translate(90 200)"><circle class="ring" r="34"/>
+      <div class="head"><span class="label">Energie</span><span class="more">Plan en prijzen ›</span></div>
+      ${this._ontbreekt([c.pv, c.accu_soc, c.accu_vermogen, c.net, c.huis])}
+      <div class="flow"><svg viewBox="0 0 560 ${heeftWp ? 372 : 270}" role="img" aria-label="Stroomschema">
+        <style>.zw{fill:rgba(255,244,226,.74)}</style>
+        <path class="wire" d="M280 92 L280 158"/><path class="wire" d="M116 192 L246 192"/><path class="wire" d="M314 192 L444 192"/>
+        ${heeftWp ? `<path class="wire" d="M280 226 L280 268"/>` : ""}
+        <path ${lijn(e.pv)} d="M280 92 L280 158"/>
+        <path ${lijn(e.accu == null ? null : -e.accu)} d="M116 192 L246 192"/>
+        <path ${lijn(e.net)} d="M444 192 L314 192"/>
+        ${heeftWp ? `<path ${lijn(e.wp)} d="M280 226 L280 268"/>` : ""}
+        <g class="node" transform="translate(280 52)"><circle class="ring" r="34"/><circle r="12" fill="#f2c46d"/>
+          <g stroke="#f2c46d" stroke-width="3" stroke-linecap="round"><path d="M0 -22v-6M0 22v6M-22 0h-6M22 0h6M16 -16l4 -4M-16 16l-4 4M16 16l4 4M-16 -16l-4 -4"/></g>
+          <text x="48" y="-4" font-size="17" font-weight="800">Zon</text><text x="48" y="14" font-size="15" class="zw">${W(e.pv)}</text></g>
+        <g class="node" transform="translate(82 192)"><circle class="ring" r="34"/>
           <rect x="-12" y="-18" width="24" height="34" rx="5" fill="none" stroke="#fff8ee" stroke-width="2.5"/>
           <rect x="-8" y="${12 - socH}" width="16" height="${socH}" rx="2" fill="${socKleur}"/>
-          <text y="56" text-anchor="middle" font-size="13" font-weight="700">Accu ${e.soc == null ? "" : nl(e.soc) + "%"}</text></g>
-        <g class="node" transform="translate(280 200)"><circle class="ring" r="34"/>
+          ${label("Accu " + (e.soc == null ? "" : nl(e.soc) + "%"), accuTekst)}</g>
+        <g class="node" transform="translate(280 192)"><circle class="ring" r="34"/>
           <path d="M-15 4 L0 -12 L15 4 V16 H-15 Z" fill="none" stroke="#fff8ee" stroke-width="2.5" stroke-linejoin="round"/>
-          <text y="56" text-anchor="middle" font-size="13" font-weight="700">Huis</text></g>
-        <g class="node" transform="translate(470 200)"><circle class="ring" r="34"/>
+          <text x="14" y="-58" font-size="17" font-weight="800">Huis</text><text x="14" y="-40" font-size="15" class="zw">${W(huisExcl)}${heeftWp ? " excl. WP" : ""}</text></g>
+        <g class="node" transform="translate(478 192)"><circle class="ring" r="34"/>
           <path d="M0 -18 L-10 16 M0 -18 L10 16 M-13 -6 H13 M-11 4 H11" fill="none" stroke="#fff8ee" stroke-width="2.5" stroke-linecap="round"/>
-          <text y="56" text-anchor="middle" font-size="13" font-weight="700">Net</text></g>
+          ${label("Net", netTekst)}</g>
+        ${heeftWp ? `<g class="node" transform="translate(280 302)"><circle class="ring" r="34"/>
+          <rect x="-17" y="-13" width="34" height="26" rx="5" fill="none" stroke="#fff8ee" stroke-width="2.5"/>
+          <circle cx="-3" cy="0" r="8" fill="none" stroke="#f2c46d" stroke-width="2"/><path d="M10 -7 h4 M10 -2 h4 M10 3 h4" stroke="#fff8ee" stroke-width="2"/>
+          <text x="44" y="-6" font-size="17" font-weight="800">Warmtepomp</text><text x="44" y="12" font-size="15" class="zw">${W(e.wp)}</text></g>` : ""}
       </svg></div></div>`;
   }
 
@@ -502,7 +548,9 @@ class HuispaneelCard extends HTMLElement {
       const [a, b, q] = f < 0.5 ? [[142, 197, 255], [242, 196, 109], f * 2] : [[242, 196, 109], [255, 138, 122], (f - 0.5) * 2];
       return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * q)).join(",")})`;
     };
-    const fanD = Math.max(0.35, 2.6 - hz / 35).toFixed(2);
+    // vaste stappen: een nieuwe waarde verandert de snelheid zelden, dus geen haperingen bij lage, wisselende vermogens
+    const fanD = hz >= 70 ? "0.60" : hz >= 40 ? "0.90" : hz >= 15 ? "1.30" : "2.00";
+    const doel = this._wpDoel();
     const lvl = Math.min(1, Math.max(0.12, ((tA ?? 20) - 18) / 22));
     const top = 14, th = 116, fh = th * lvl, id = "tk" + maat;
     const blad = [0, 120, 240].map((r) => `<ellipse cx="0" cy="-15" rx="8" ry="16" transform="rotate(${r})" fill="#f2c46d" opacity=".85"/>`).join("");
@@ -530,7 +578,7 @@ class HuispaneelCard extends HTMLElement {
       <rect x="200" y="${top}" width="64" height="${th}" rx="30" fill="none" stroke="rgba(255,240,215,.55)" stroke-width="1.5"/>
       <path d="M212 ${top + 14} Q206 ${top + 40} 210 ${top + 70}" stroke="rgba(255,255,255,.45)" stroke-width="3" fill="none" stroke-linecap="round"/>
       <text x="232" y="70" text-anchor="middle" font-size="17" font-weight="800">${f1(tA)}</text>
-      <text x="232" y="87" text-anchor="middle" font-size="10" opacity=".85">setpoint ${sp == null ? "–" : nl(sp) + "°"}</text>
+      <text x="232" y="87" text-anchor="middle" font-size="10" opacity=".85">doel ${doel == null ? "–" : nl(doel) + "°"}</text>
       <text class="zacht" x="232" y="148" text-anchor="middle" font-size="10">buffer 100 L</text>
       <path d="M264 44 H300 V55" stroke="#ff8a7a" stroke-width="5" fill="none"/>
       <path d="M300 81 V100 H318" stroke="#ff8a7a" stroke-width="5" fill="none"/>
@@ -540,6 +588,16 @@ class HuispaneelCard extends HTMLElement {
       <path d="M318 112 L328 103 L338 112 V124 H318 Z" fill="none" stroke="#fff8ee" stroke-width="2" stroke-linejoin="round"/>
       <text class="zacht" x="328" y="140" text-anchor="middle" font-size="10">huis</text>
     </svg>`;
+  }
+  _wpDoel() {
+    // Met weersafhankelijke regeling: doel = setpoint + stooklijn x (20 - buiten), begrensd.
+    const c = this._cfg.warmte, sp = this._num(c.setpoint);
+    if (sp == null) return null;
+    const wa = this._st(c.weerafhankelijk);
+    if (wa && wa.state !== "on") return sp;
+    const k = this._num(c.stooklijn), t = this._num(c.buiten);
+    if (k == null || t == null) return sp;
+    return Math.min(c.doel_max ?? 55, Math.max(c.doel_min ?? 20, sp + k * (20 - t)));
   }
   _tWarmte() {
     const c = this._cfg.warmte, t = this._st(c.thermostaat), a = t?.attributes || {};
@@ -616,13 +674,14 @@ class HuispaneelCard extends HTMLElement {
       <div class="pane"><h3>Nu</h3><div class="kv">
         <span>Zonnepanelen</span><b>${this._fmtW(e.pv)}</b>
         ${e.huis != null ? `<span>Huisverbruik</span><b>${this._fmtW(e.huis)}</b>` : ""}
+        ${e.wp != null ? `<span>waarvan warmtepomp</span><b>${this._fmtW(e.wp)}</b>` : ""}
         ${e.accu != null ? `<span>Accu ${e.accu >= 0 ? "laden" : "ontladen"}</span><b>${this._fmtW(Math.abs(e.accu))}</b>` : ""}
         ${e.net != null ? `<span>Net ${e.net >= 0 ? "afname" : "teruglevering"}</span><b>${this._fmtW(Math.abs(e.net))}</b>` : ""}
         <span>Accu lading</span><b>${nl(e.soc)}%${kwh != null ? " · " + nl(kwh, 1) + " kWh" : ""}</b>
         ${prijs != null ? `<span>Stroomprijs nu</span><b>€ ${nl(prijs, 3)}</b>` : ""}
       </div>${!c.net || !c.accu_vermogen ? `<div class="note">Voeg net- en accuvermogen toe in de kaartinstellingen voor het volledige stroomschema.</div>` : ""}</div>
-      <div class="pane wide"><h3>Stroomprijs · 24 uur terug en 24 uur vooruit · groen = goedkoop</h3>${this._prijsGrafiek()}</div>
-      <div class="pane wide"><h3>Accu en zon · afgelopen 24 uur</h3>${this._historieGrafiek()}</div>
+      <div class="pane wide"><h3>Plan · prijs en accu, 24 uur terug en 24 uur vooruit</h3>${this._planGrafiek()}</div>
+      <div class="pane wide"><h3>Zon en verbruik · gemeten en verwacht</h3>${this._zonGrafiek()}</div>
     </div>`;
   }
   _venster() { const nu = Date.now(); return { a: nu - 864e5, b: nu + 864e5, nu }; }
@@ -645,14 +704,15 @@ class HuispaneelCard extends HTMLElement {
   }
   async _laadHistorie() {
     if (this._historie && Date.now() - this._historie.t < 300000) return;
-    const c = this._cfg.energie; const ids = [c.accu_soc, c.pv, this._cfg.prijs].filter((x) => this._st(x));
+    const c = this._cfg.energie; const ids = [c.accu_soc, c.pv, this._cfg.prijs, c.net, c.accu_vermogen].filter((x) => this._st(x));
     if (!ids.length) return;
     const start = new Date(Date.now() - 864e5);
     try {
       const r = await this._hass.callWS({ type: "history/history_during_period", start_time: start.toISOString(), entity_ids: ids, minimal_response: true, no_attributes: true });
       const pak = (id) => (r[id] || []).map((p) => ({ t: new Date((p.lu ?? p.lc) * 1000), v: parseFloat(p.s ?? p.state) })).filter((p) => !isNaN(p.v));
       const kw = (this._st(c.pv)?.attributes.unit_of_measurement || "").toLowerCase() === "kw";
-      this._historie = { t: Date.now(), soc: pak(c.accu_soc), pv: pak(c.pv).map((p) => ({ ...p, v: kw ? p.v * 1000 : p.v })), prijs: pak(this._cfg.prijs) };
+      const hid = this._cfg.energie.huis || null;
+      this._historie = { t: Date.now(), soc: pak(c.accu_soc), pv: pak(c.pv).map((p) => ({ ...p, v: kw ? p.v * 1000 : p.v })), prijs: pak(this._cfg.prijs), net: pak(c.net), accu: pak(c.accu_vermogen) };
       if (this._open === "energie") this._tekenDetail();
     } catch (e) { this._historie = { t: Date.now(), soc: [], pv: [], prijs: [], fout: true }; }
   }
@@ -678,6 +738,72 @@ class HuispaneelCard extends HTMLElement {
       ${this._asSvg(as, v, H, p)}
       <text x="${p}" y="14"><tspan style="fill:#9fe0a6">— accu %</tspan>  <tspan style="fill:#f2c46d">▮ zon (max ${this._fmtW(maxPv)})</tspan></text>
     </svg>`;
+  }
+  _toekomstPrijzen() {
+    // planner > prijslijst van vandaag/morgen in de prijssensoren
+    const plan = this._plan();
+    if (plan.length) return plan.map((q) => ({ t: q.t, e: q.e, v: q.v, code: q.code }));
+    const lijst = [...this._prijsLijst(), ...this._prijsUit(this._st(this._cfg.energie.prijs_morgen))].sort((a, b) => a.t - b.t);
+    const uniek = lijst.filter((q, i) => i === 0 || +q.t !== +lijst[i - 1].t);
+    const stap = uniek.length > 1 ? Math.min(36e5, uniek[1].t - uniek[0].t) : 9e5;
+    return uniek.map((q, i) => ({ t: +q.t, e: uniek[i + 1] && uniek[i + 1].t - q.t <= 36e5 ? +uniek[i + 1].t : +q.t + stap, v: q.v }));
+  }
+  _planGrafiek() {
+    const v = this._venster(), W = 720, H = 240, p = 34, as = this._as(v, W, p), x = as.x;
+    const toek = this._toekomstPrijzen();
+    const eerste = toek.length ? toek[0].t : v.nu;
+    const hist = (this._historie?.prijs || []).filter((q) => +q.t < eerste);
+    const oud = hist.map((q, i) => ({ t: +q.t, e: Math.min(hist[i + 1] ? +hist[i + 1].t : eerste, eerste), v: q.v }));
+    const pr = [...oud, ...toek].filter((q) => q.e > v.a && q.t < v.b).map((q) => ({ ...q, t: Math.max(q.t, v.a), e: Math.min(q.e, v.b) }));
+    if (!pr.length) return `<div class="note">${this._historie ? "Geen prijzen gevonden." : "Laden…"}</div>`;
+    const max = Math.max(...pr.map((q) => q.v), 0.05), min = Math.min(0, ...pr.map((q) => q.v));
+    const y = (q) => H - p - ((q - min) / (max - min)) * (H - p * 2), ys = (q) => H - p - (q / 100) * (H - p * 2);
+    const s2 = pr.map((q) => q.v).sort((a, b) => a - b), laag = s2[Math.floor(s2.length / 3)], hoog = s2[Math.floor((2 * s2.length) / 3)];
+    const modusKleur = { L: "#9fe0a6", O: "#ff8a7a", V: "#f2a54a" };
+    const bars = pr.map((q) => {
+      const verleden = q.e <= v.nu;
+      const kl = q.code ? modusKleur[q.code] || "#c9a56a" : q.v <= laag ? "#9fe0a6" : q.v >= hoog ? "#ff8a7a" : "#f2c46d";
+      const y0 = y(Math.max(0, q.v)), y1 = y(Math.min(0, q.v)), x0 = x(q.t), x1 = x(q.e);
+      return `<rect x="${(x0 + 0.4).toFixed(1)}" y="${y0.toFixed(1)}" width="${Math.max(0.8, x1 - x0 - 0.8).toFixed(1)}" height="${Math.max(1, y1 - y0).toFixed(1)}" fill="${verleden ? "rgba(255,244,226,.28)" : kl}" opacity="${verleden ? 1 : 0.75}"/>`;
+    }).join("");
+    const pad = (arr, yf) => arr.map((q, i) => (i ? "L" : "M") + x(q.t).toFixed(1) + " " + yf(q.v).toFixed(1)).join(" ");
+    const soc = (this._historie?.soc || []).filter((q) => q.t >= v.a && q.t <= v.nu);
+    const plan = this._plan().filter((q) => q.t >= v.nu - 9e5 && q.t <= v.b).map((q) => ({ t: q.e, v: q.soc }));
+    const socNu = this._num(this._cfg.energie.accu_soc);
+    if (plan.length && socNu != null) plan.unshift({ t: v.nu, v: socNu });
+    const assenL = [0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1, 1.25].filter((q) => q < max && q > min).map((q) => `<line x1="${p}" x2="${W - p}" y1="${y(q)}" y2="${y(q)}" stroke="rgba(255,244,226,.10)"/><text x="${p - 4}" y="${y(q) + 4}" text-anchor="end">${nl(q, 2)}</text>`).join("");
+    const assenR = [25, 50, 75, 100].map((q) => `<text x="${W - p + 4}" y="${ys(q) + 4}">${q}%</text>`).join("");
+    const laatste = pr[pr.length - 1].e;
+    const geen = laatste < v.b - 36e5 ? `<text x="${(x(laatste) + W - p) / 2}" y="${H / 2}" text-anchor="middle">prijzen verder nog niet bekend</text>` : "";
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Plan: prijs en accu">${assenL}${assenR}${bars}${geen}
+      ${soc.length ? `<path d="${pad(soc, ys)}" fill="none" stroke="#7fe3d8" stroke-width="2.5"/>` : ""}
+      ${plan.length ? `<path d="${pad(plan, ys)}" fill="none" stroke="#fff8ee" stroke-width="2.5" stroke-dasharray="6 4"/>` : ""}
+      ${this._asSvg(as, v, H, p)}</svg>
+      <div class="legend"><span><i style="background:rgba(255,244,226,.28)"></i>prijs verleden</span>
+        ${this._plan().length ? `<span><i style="background:#9fe0a6"></i>laden</span><span><i style="background:#ff8a7a"></i>ontladen</span><span><i style="background:#f2a54a"></i>vasthouden</span><span><i style="background:#c9a56a"></i>zelfverbruik</span>` : `<span><i style="background:#9fe0a6"></i>goedkoop</span><span><i style="background:#ff8a7a"></i>duur</span>`}
+        <span><i style="background:#7fe3d8"></i>accu gemeten</span>${plan.length ? `<span><i style="background:#fff8ee"></i>accu gepland</span>` : ""}</div>`;
+  }
+  _zonGrafiek() {
+    const h = this._historie; if (!h) return `<div class="note">Laden…</div>`;
+    const v = this._venster(), W = 720, H = 200, p = 34, as = this._as(v, W, p), x = as.x;
+    const pv = (h.pv || []).filter((q) => q.t >= v.a && q.t <= v.nu);
+    const plan = this._plan().filter((q) => q.t >= v.nu - 9e5 && q.t <= v.b);
+    const pvV = plan.map((q) => ({ t: q.t + 45e4, v: q.pv * 1000 })).filter((q) => !isNaN(q.v));
+    const ldV = plan.map((q) => ({ t: q.t + 45e4, v: q.ld * 1000 })).filter((q) => !isNaN(q.v));
+    const max = Math.max(500, ...pv.map((q) => q.v), ...pvV.map((q) => q.v), ...ldV.map((q) => q.v));
+    const y = (q) => H - p - (q / max) * (H - p * 2);
+    const pad = (arr) => arr.map((q, i) => (i ? "L" : "M") + x(q.t).toFixed(1) + " " + y(q.v).toFixed(1)).join(" ");
+    const vlak = (arr) => arr.length ? pad(arr) + ` L${x(arr[arr.length - 1].t).toFixed(1)} ${H - p} L${x(arr[0].t).toFixed(1)} ${H - p} Z` : "";
+    const stap = max > 4000 ? 2000 : max > 2000 ? 1000 : 500;
+    const lijnen = []; for (let q = stap; q < max; q += stap) lijnen.push(`<line x1="${p}" x2="${W - p}" y1="${y(q)}" y2="${y(q)}" stroke="rgba(255,244,226,.10)"/><text x="${p - 4}" y="${y(q) + 4}" text-anchor="end">${q >= 1000 ? nl(q / 1000, 1) + "k" : q}</text>`);
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Zon en verbruik">
+      <defs><linearGradient id="pvg2" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f2c46d" stop-opacity=".5"/><stop offset="1" stop-color="#f2c46d" stop-opacity="0"/></linearGradient></defs>
+      ${lijnen.join("")}
+      ${pv.length ? `<path d="${vlak(pv)}" fill="url(#pvg2)"/>` : ""}
+      ${pvV.length ? `<path d="${pad(pvV)}" fill="none" stroke="#f2c46d" stroke-width="2" stroke-dasharray="5 4"/>` : ""}
+      ${ldV.length ? `<path d="${pad(ldV)}" fill="none" stroke="#c9a7ff" stroke-width="2" stroke-dasharray="5 4"/>` : ""}
+      ${this._asSvg(as, v, H, p)}</svg>
+      <div class="legend"><span><i style="background:#f2c46d"></i>zon gemeten (vlak) en verwacht (stippel)</span>${ldV.length ? `<span><i style="background:#c9a7ff"></i>verbruik verwacht</span>` : ""}</div>`;
   }
   _prijsReeks() {
     // toekomst (en vandaag) uit het prijsattribuut, verleden aangevuld uit de geschiedenis van de prijssensor
@@ -729,7 +855,8 @@ class HuispaneelCard extends HTMLElement {
         ${kv("Compressor", c.frequentie, () => nl(this._num(c.frequentie)) + " Hz")}
         ${kv("Debiet", c.debiet, () => nl(this._num(c.debiet), 2) + " m³/h")}
         ${kv("Stooklijn", c.stooklijn, () => nl(this._num(c.stooklijn), 1))}
-        ${kv("Setpoint verwarmen", c.setpoint, () => nl(this._num(c.setpoint)) + " °C")}
+        ${kv("Setpoint (basis stooklijn)", c.setpoint, () => nl(this._num(c.setpoint)) + " °C")}
+        ${kv("Doel aanvoer nu", c.setpoint, () => nl(this._wpDoel(), 1) + " °C")}
         ${kv("Starts vandaag", c.starts, () => nl(this._num(c.starts)))}
         ${kv("Verbruik vandaag", c.energie_vandaag, () => nl(this._num(c.energie_vandaag), 2) + " kWh")}</div></div>
       ${wp ? `<div class="pane"><h3>Bediening</h3>
@@ -741,38 +868,54 @@ class HuispaneelCard extends HTMLElement {
   }
 
   _d_licht() {
-    return `<div class="panes"><div class="pane wide"><h3>Dimmers</h3>${this._lampen().map((x) => {
-      const s = this._st(x.entity), on = this._aan(x.entity);
-      const modes = s.attributes.supported_color_modes || [];
-      const dimbaar = modes.some((m) => m !== "onoff") || s.attributes.brightness != null;
-      const pct = s.attributes.brightness != null ? Math.round((s.attributes.brightness / 255) * 100) : on ? 100 : 0;
-      return `<div class="dim"><button class="lamp ${on ? "on" : ""}" data-act="lamp" data-e="${esc(x.entity)}"><i></i><span>${esc(x.naam)}</span></button>
-        ${dimbaar ? `<input type="range" min="1" max="100" value="${pct || 1}" style="--v:${pct}%" data-dim="${esc(x.entity)}" aria-label="Helderheid ${esc(x.naam)}">` : `<span class="note">aan/uit</span>`}
-        <b style="text-align:right">${on ? (dimbaar ? pct + "%" : "aan") : "uit"}</b></div>`;
-    }).join("")}</div></div>`;
+    return `<div class="panes"><div class="pane wide"><h3>Verlichting</h3>
+      <div class="hint">Tik om aan of uit te zetten. Sleep naar links of rechts om te dimmen.</div>
+      <div class="bars">${this._lampen().map((x) => {
+        const s = this._st(x.entity), on = this._aan(x.entity);
+        const modes = s.attributes.supported_color_modes || [];
+        const dimbaar = modes.some((m) => m !== "onoff") || s.attributes.brightness != null;
+        const pct = s.attributes.brightness != null ? Math.round((s.attributes.brightness / 255) * 100) : on ? 100 : 0;
+        return `<div class="bar ${on ? "aan" : "uit"}" data-bar="lamp" data-e="${esc(x.entity)}" ${dimbaar ? 'data-dimbaar="1"' : ""} style="--p:${on ? pct : 0}%" role="button" tabindex="0" aria-label="${esc(x.naam)}">
+          <span class="fill"></span><i></i><span>${esc(x.naam)}</span><b>${on ? (dimbaar ? pct + "%" : "aan") : "uit"}</b></div>`;
+      }).join("")}</div></div></div>`;
   }
 
+  _gebruikers() {
+    let g = this._cfg.muziek.gebruikers;
+    if (!Array.isArray(g)) {
+      const ents = this._hass.entities || {};
+      g = Object.keys(this._hass.states).filter((id) => id.startsWith("media_player.") && (ents[id]?.platform || this._platform?.[id]) === "spotify")
+        .map((id) => ({ spotify: id, naam: this._naam(id).replace(/^Spotify\s*/i, "") || id }));
+    }
+    return g.filter((u) => this._st(u.spotify));
+  }
   _d_muziek() {
     const leider = this._actief(); const groep = leider ? this._groep(leider) : [];
-    const sp = this._spelers();
-    const items = this._muziekItems[this._muziekTab];
+    const sp = this._spelers(), gebr = this._gebruikers();
+    const bron = this._bron || "ma";
+    const sleutel = bron + ":" + this._muziekTab;
+    const items = this._muziekItems[sleutel];
     const tab = (k, t) => `<button class="tab ${this._muziekTab === k ? "sel" : ""}" data-act="mtab" data-k="${k}">${t}</button>`;
+    const tabs = bron === "ma"
+      ? tab("radio", "Radio") + tab("recent_radio", "Recente radio") + tab("playlist", "Playlists") + tab("album", "Albums") + tab("zoek", "Zoeken")
+      : tab("sp_playlists", "Playlists") + tab("sp_recent", "Recent") + tab("sp_top", "Top-nummers") + tab("sp_albums", "Albums");
     return `<div class="panes">
-      <div class="pane"><h3>Speakers · tik om te groeperen</h3>
-        ${sp.map((id) => {
-          const s = this._st(id), inG = groep.includes(id), v = Math.round((s.attributes.volume_level ?? 0) * 100);
-          return `<div class="spk"><button class="lamp ${inG ? "on" : ""}" data-act="groep" data-e="${esc(id)}"><i></i><span>${esc(this._naam(id))}</span></button>
-            <input type="range" min="0" max="100" value="${v}" style="--v:${v}%" data-vol="${esc(id)}" aria-label="Volume ${esc(this._naam(id))}">
-            <b style="text-align:right">${v}%</b>
-            ${!inG && leider ? `<button class="mini" data-act="verplaats" data-e="${esc(id)}" title="Muziek hierheen verplaatsen" aria-label="Muziek naar ${esc(this._naam(id))} verplaatsen">⇄</button>` : "<span></span>"}</div>`;
-        }).join("")}
-        <div class="note">Groepsleider: ${leider ? esc(this._naam(leider)) : "–"}. ⇄ verplaatst de wachtrij naar die speaker.</div>
+      <div class="pane"><h3>Speakers</h3>
+        <div class="hint">Tik om te groeperen. Sleep voor het volume.</div>
+        <div class="bars">${sp.map((id) => {
+          const s = this._st(id), inG = groep.includes(id), vol = Math.round((s.attributes.volume_level ?? 0) * 100);
+          return `<div class="bar ${inG ? "aan lid" : "uit"}" data-bar="spk" data-e="${esc(id)}" data-dimbaar="1" style="--p:${vol}%" role="button" tabindex="0" aria-label="${esc(this._naam(id))}">
+            <span class="fill"></span><i></i><span>${esc(this._naam(id))}</span><b>${vol}%</b></div>`;
+        }).join("")}</div>
+        <div class="chips">${leider ? sp.filter((id) => !groep.includes(id)).map((id) => `<button class="tab" data-act="verplaats" data-e="${esc(id)}">⇄ Muziek naar ${esc(this._naam(id))}</button>`).join("") : ""}</div>
         <div class="lock"><span>Radiomodus<br><span class="note">Blijft doorspelen met vergelijkbare muziek</span></span>
           <button class="switch ${this._radioModus ? "on" : ""}" data-act="radiomodus" aria-pressed="${this._radioModus}" aria-label="Radiomodus"></button></div>
       </div>
-      <div class="pane"><div class="tabs">${tab("radio", "Radio")}${tab("playlist", "Playlists")}${tab("album", "Albums")}${tab("zoek", "Zoeken")}</div>
+      <div class="pane">
+        ${gebr.length ? `<div class="chips"><button class="tab ${bron === "ma" ? "sel" : ""}" data-act="bron" data-k="ma">Music Assistant</button>${gebr.map((u) => `<button class="tab ${bron === u.spotify ? "sel" : ""}" data-act="bron" data-k="${esc(u.spotify)}">${esc(u.naam)}</button>`).join("")}</div>` : ""}
+        <div class="tabs">${tabs}</div>
         ${this._muziekTab === "zoek" ? `<div class="search"><input id="zoek" type="search" placeholder="Nummer, artiest of zender" aria-label="Zoeken"><button class="back" data-act="zoek">Zoek</button></div>` : ""}
-        <div class="list">${items === undefined ? `<div class="note">Laden…</div>` : items.fout ? `<div class="note">${esc(items.fout)}</div>` : !items.length ? `<div class="note">${this._muziekTab === "zoek" ? "Typ iets en tik op Zoek." : "Geen favorieten gevonden. Markeer zenders of playlists als favoriet in Music Assistant."}</div>` :
+        <div class="list">${items === undefined ? `<div class="note">Laden…</div>` : items.fout ? `<div class="note">${esc(items.fout)}</div>` : !items.length ? `<div class="note">${this._muziekTab === "zoek" ? "Typ iets en tik op Zoek." : "Niets gevonden."}</div>` :
           items.map((it, i) => `<button class="item" data-act="speel" data-i="${i}">${it.image ? `<img src="${esc(it.image)}" alt="" loading="lazy">` : `<span class="ph"></span>`}
             <span class="t"><div>${esc(it.name)}</div><small>${esc(it.sub)}</small></span></button>`).join("")}</div>
       </div></div>`;
@@ -784,25 +927,47 @@ class HuispaneelCard extends HTMLElement {
     return { name: x.name, uri: x.uri, media_type: x.media_type, image: /^https?:/.test(img) ? img : "", sub: [soort, artiest].filter(Boolean).join(" · ") };
   }
   async _laadMuziek(tab) {
-    if (tab === "zoek") { this._muziekItems.zoek ??= []; return; }
-    if (this._muziekItems[tab] && !this._muziekItems[tab].fout) return;
+    const bron = this._bron || "ma", sleutel = bron + ":" + tab;
+    if (tab === "zoek") { this._muziekItems[sleutel] ??= []; return; }
+    if (this._muziekItems[sleutel] && !this._muziekItems[sleutel].fout && Date.now() - (this._muziekItems[sleutel].t || 0) < 300000) return;
     try {
-      const id = await this._maEntry();
-      const r = await this._svcResp("music_assistant", "get_library", { config_entry_id: id, media_type: tab, favorite: true, limit: 40, order_by: "name" });
-      this._muziekItems[tab] = (r?.items || []).map((x) => this._maItem(x));
-    } catch (e) { this._muziekItems[tab] = []; this._muziekItems[tab].fout = "Kon Music Assistant niet bevragen: " + (e.message || e); }
+      let lijst;
+      if (bron === "ma") {
+        const id = await this._maEntry();
+        const q = tab === "recent_radio"
+          ? { config_entry_id: id, media_type: "radio", favorite: false, limit: 25, order_by: "last_played_desc" }
+          : { config_entry_id: id, media_type: tab, favorite: true, limit: 40, order_by: "name" };
+        const r = await this._svcResp("music_assistant", "get_library", q);
+        lijst = (r?.items || []).map((x) => this._maItem(x));
+      } else {
+        lijst = await this._spotifyLijst(bron, { sp_playlists: "current_user_playlists", sp_recent: "current_user_recently_played", sp_top: "current_user_top_tracks", sp_albums: "current_user_saved_albums" }[tab]);
+      }
+      lijst.t = Date.now(); this._muziekItems[sleutel] = lijst;
+    } catch (e) { this._muziekItems[sleutel] = []; this._muziekItems[sleutel].fout = "Ophalen lukte niet: " + (e.message || e); }
     if (this._open === "muziek") this._tekenDetail();
+  }
+  async _spotifyLijst(speler, sleutel) {
+    // Via de Spotify-integratie van HA: per account eigen playlists, recent gespeeld, enz.
+    const blader = (id, type) => this._hass.callWS({ type: "media_player/browse_media", entity_id: speler, ...(id ? { media_content_id: id, media_content_type: type } : {}) });
+    const root = await blader();
+    const kind = (root.children || []).find((c) => String(c.media_content_id).includes(sleutel) || String(c.media_content_type).includes(sleutel));
+    if (!kind) throw new Error("categorie niet gevonden bij " + this._naam(speler));
+    const r = await blader(kind.media_content_id, kind.media_content_type);
+    return (r.children || []).map((c) => {
+      const m = String(c.media_content_id).match(/spotify:(track|playlist|album|artist|episode|show):([A-Za-z0-9]+)/);
+      return m ? { name: c.title, uri: `spotify://${m[1]}/${m[2]}`, url: `https://open.spotify.com/${m[1]}/${m[2]}`, media_type: m[1], image: c.thumbnail || "", sub: { track: "nummer", playlist: "playlist", album: "album", artist: "artiest" }[m[1]] || m[1] } : null;
+    }).filter(Boolean);
   }
   async _zoek() {
     const q = this.shadowRoot.getElementById("zoek")?.value?.trim(); if (!q) return;
-    this._muziekItems.zoek = undefined; this._tekenDetail();
+    this._muziekItems["ma:zoek"] = undefined; this._tekenDetail();
     try {
       const id = await this._maEntry();
       const r = await this._svcResp("music_assistant", "search", { config_entry_id: id, name: q, limit: 8 });
       const all = [];
       for (const k of ["radio", "tracks", "artists", "albums", "playlists"]) for (const x of r?.[k] || []) all.push(this._maItem(x));
-      this._muziekItems.zoek = all;
-    } catch (e) { this._muziekItems.zoek = []; this._muziekItems.zoek.fout = "Zoeken lukte niet: " + (e.message || e); }
+      this._muziekItems["ma:zoek"] = all;
+    } catch (e) { this._muziekItems["ma:zoek"] = []; this._muziekItems["ma:zoek"].fout = "Zoeken lukte niet: " + (e.message || e); }
     this._tekenDetail();
     const z = this.shadowRoot.getElementById("zoek"); if (z) z.value = q;
   }
@@ -878,14 +1043,49 @@ class HuispaneelCard extends HTMLElement {
       }
       case "radiomodus": this._radioModus = !this._radioModus; return this._tekenDetail();
       case "mtab": this._muziekTab = el.dataset.k; this._tekenDetail(); return this._laadMuziek(this._muziekTab);
+      case "bron": this._bron = el.dataset.k; this._muziekTab = this._bron === "ma" ? "radio" : "sp_playlists"; this._tekenDetail(); return this._laadMuziek(this._muziekTab);
       case "zoek": return this._zoek();
       case "speel": {
-        const it = this._muziekItems[this._muziekTab]?.[+el.dataset.i]; const id = this._actief(); if (!it || !id) return;
+        const it = this._muziekItems[(this._bron || "ma") + ":" + this._muziekTab]?.[+el.dataset.i]; const id = this._actief(); if (!it || !id) return;
         const data = { media_id: it.uri, media_type: it.media_type, enqueue: "replace" };
         if (this._radioModus && it.media_type !== "radio") data.radio_mode = true;
-        return this._svc("music_assistant", "play_media", data, { entity_id: id });
+        try { await this._hass.callService("music_assistant", "play_media", data, { entity_id: id }); }
+        catch (err) {
+          if (!it.url) return this._toast("Afspelen lukte niet: " + (err.message || err));
+          return this._svc("music_assistant", "play_media", { ...data, media_id: it.url }, { entity_id: id });
+        }
+        return;
       }
     }
+  }
+  _balkStart(e, el) {
+    this._balk = { el, x0: e.clientX, y0: e.clientY, bewogen: false, id: e.pointerId };
+    this._busyUntil = Date.now() + 60000;
+  }
+  _balkPct(e, el) { const r = el.getBoundingClientRect(); return Math.round(Math.min(100, Math.max(1, ((e.clientX - r.left) / r.width) * 100))); }
+  _balkBeweeg(e) {
+    const b = this._balk; if (!b || e.pointerId !== b.id) return;
+    if (!b.bewogen) {
+      if (Math.abs(e.clientY - b.y0) > 12 && Math.abs(e.clientY - b.y0) > Math.abs(e.clientX - b.x0)) { this._balk = null; this._busyUntil = Date.now() + 500; return; }
+      if (Math.abs(e.clientX - b.x0) < 8 || !b.el.dataset.dimbaar) return;
+      b.bewogen = true; b.el.classList.add("sleept"); try { b.el.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+    const pct = this._balkPct(e, b.el);
+    b.pct = pct; b.el.style.setProperty("--p", pct + "%");
+    b.el.querySelector("b").textContent = pct + "%";
+  }
+  async _balkEinde(e) {
+    if (this._drag) { this._drag = false; this._busyUntil = Date.now() + 1500; }
+    const b = this._balk; if (!b || e.pointerId !== b.id) return;
+    this._balk = null; b.el.classList.remove("sleept");
+    this._busyUntil = Date.now() + 1500;
+    const id = b.el.dataset.e, soort = b.el.dataset.bar;
+    if (b.bewogen) {
+      if (soort === "lamp") return this._svc("light", "turn_on", { brightness_pct: b.pct }, { entity_id: id });
+      return this._svc("media_player", "volume_set", { volume_level: b.pct / 100 }, { entity_id: id });
+    }
+    if (soort === "lamp") { b.el.classList.toggle("aan"); return this._svc(id.split(".")[0], "toggle", {}, { entity_id: id }); }
+    return this._actie("groep", b.el);
   }
   _invoer(e) {
     const r = e.target; if (r.type !== "range") return;
