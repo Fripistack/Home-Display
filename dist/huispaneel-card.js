@@ -3,7 +3,7 @@
  * Thema: pantherprint + liquid glass. Eén scherm voor energie, warmte, verlichting en muziek (Music Assistant).
  * Versie: zie HP_VERSIE hieronder.
  */
-const HP_VERSIE = "0.3.0";
+const HP_VERSIE = "0.3.1";
 
 const HP_STANDAARD = {
   weer: "weather.forecast_thuis",
@@ -81,7 +81,7 @@ button{font:inherit;color:inherit}
 .pills{display:flex;gap:10px;flex-wrap:wrap}
 .pill{display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:999px;background:rgba(255,246,232,.10);border:1px solid rgba(255,240,215,.22);font-weight:600;font-size:14px;white-space:nowrap}
 .dot{width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 10px currentColor}
-.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:1fr 1fr auto;gap:14px;flex:1}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:auto auto auto;gap:14px;align-content:start}
 .t-energy{grid-column:1/8;grid-row:1/3}.t-heat{grid-column:8/13}.t-music{grid-column:8/13}.t-light{grid-column:1/13}
 .head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .label{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -92,7 +92,8 @@ button{font:inherit;color:inherit}
 .stat{display:flex;flex-direction:column;gap:3px;min-width:0}
 .stat b{font-family:var(--fd);font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
 .stat span{font-size:12px;color:var(--ink-soft)}
-.flow{flex:1;min-height:260px}.flow svg{width:100%;height:100%;display:block}
+.flow{flex:1;min-height:0;display:flex;align-items:center}.flow svg{width:100%;max-height:340px;display:block}
+.vooruit{margin-top:auto}.vooruit svg{width:100%;height:auto;display:block}.vooruit text{fill:rgba(255,244,226,.6);font-size:11px}
 .ring{fill:rgba(255,246,232,.12);stroke:rgba(255,240,215,.45);stroke-width:1.2}
 .node text{fill:var(--ink);font-family:var(--fb)}
 .wire{fill:none;stroke:rgba(255,240,215,.18);stroke-width:3}
@@ -524,7 +525,31 @@ class HuispaneelCard extends HTMLElement {
           <rect x="-17" y="-13" width="34" height="26" rx="5" fill="none" stroke="#fff8ee" stroke-width="2.5"/>
           <circle cx="-3" cy="0" r="8" fill="none" stroke="#f2c46d" stroke-width="2"/><path d="M10 -7 h4 M10 -2 h4 M10 3 h4" stroke="#fff8ee" stroke-width="2"/>
           <text x="44" y="-6" font-size="17" font-weight="800">Warmtepomp</text><text x="44" y="12" font-size="15" class="zw">${W(e.wp)}</text></g>` : ""}
-      </svg></div></div>`;
+      </svg></div>${this._miniPlan()}</div>`;
+  }
+  _miniPlan() {
+    // compacte vooruitblik: komende 12 uur prijs (kleur = planner-modus) en geplande accu
+    const nu = Date.now(), eind = nu + 12 * 36e5;
+    const pr = this._toekomstPrijzen().filter((q) => q.e > nu && q.t < eind).map((q) => ({ ...q, t: Math.max(q.t, nu), e: Math.min(q.e, eind) }));
+    if (!pr.length) return "";
+    const W = 560, H = 92, p = 6, x = (t) => p + ((t - nu) / (eind - nu)) * (W - 2 * p);
+    const max = Math.max(...pr.map((q) => q.v), 0.05), min = Math.min(0, ...pr.map((q) => q.v));
+    const y = (v) => H - 18 - ((v - min) / (max - min)) * (H - 30);
+    const s2 = pr.map((q) => q.v).sort((a, b) => a - b), laag = s2[Math.floor(s2.length / 3)], hoog = s2[Math.floor((2 * s2.length) / 3)];
+    const mk = { L: "#9fe0a6", O: "#ff8a7a", V: "#f2a54a" };
+    const bars = pr.map((q) => {
+      const kl = q.code ? mk[q.code] || "#c9a56a" : q.v <= laag ? "#9fe0a6" : q.v >= hoog ? "#ff8a7a" : "#f2c46d";
+      const y0 = y(Math.max(0, q.v)), y1 = y(Math.min(0, q.v));
+      return `<rect x="${(x(q.t) + 0.4).toFixed(1)}" y="${y0.toFixed(1)}" width="${Math.max(0.8, x(q.e) - x(q.t) - 0.8).toFixed(1)}" height="${Math.max(1, y1 - y0).toFixed(1)}" fill="${kl}" opacity=".75"/>`;
+    }).join("");
+    const ys = (v) => H - 18 - (v / 100) * (H - 30);
+    const plan = this._plan().filter((q) => q.e > nu && q.e <= eind).map((q) => ({ t: q.e, v: q.soc }));
+    const soc = this._num(this._cfg.energie.accu_soc);
+    if (plan.length && soc != null) plan.unshift({ t: nu, v: soc });
+    const lijn = plan.length ? `<path d="${plan.map((q, i) => (i ? "L" : "M") + x(q.t).toFixed(1) + " " + ys(q.v).toFixed(1)).join(" ")}" fill="none" stroke="#fff8ee" stroke-width="2" stroke-dasharray="5 3"/>` : "";
+    const uren = []; for (let t = Math.ceil(nu / 108e5) * 108e5; t < eind; t += 108e5) uren.push(`<text x="${x(t)}" y="${H - 3}" text-anchor="middle">${new Date(t).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</text>`);
+    return `<div class="vooruit"><div class="label" style="margin-bottom:4px">Komende 12 uur${this._plan().length ? " · plan" : " · prijs"}</div>
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Komende 12 uur">${bars}${lijn}${uren.join("")}</svg></div>`;
   }
 
   _wpStatus() {
