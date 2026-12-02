@@ -7,7 +7,7 @@
 
 Dashboardkaart voor Home Assistant om een tablet als vaste huisbediening te gebruiken. Eén scherm voor energie (zon, accu, net, stroomprijs), warmte (thermostaat en warmtepomp), verlichting en muziek via Music Assistant. Thema: pantherprint met liquid glass. Elke tegel opent een detailscherm.
 
-**Versie: 0.2.0**
+**Versie: 0.3.0**
 
 ## Installatie
 
@@ -42,6 +42,8 @@ energie:
   net_afname_positief: true      # false als je sensor negatief is bij afname
   huis: ""
   accu_capaciteit_kwh: 16
+  planner: sensor.batterij_planner_modus      # Batterij Planner: plan per kwartier
+  prijs_morgen: sensor.frank_prices_tomorrow  # prijzen van morgen (als er geen planner is)
 warmte:
   thermostaat: climate.thermostaat_t6_thermostat
   wp_aan: switch.technische_ruimte_warmtepomp_warmtepomp_aan
@@ -55,6 +57,7 @@ warmte:
   buiten: sensor.technische_ruimte_warmtepomp_03_ambient_temperature
   frequentie: sensor.technische_ruimte_warmtepomp_13_compressor_running_frequency
   stooklijn: number.technische_ruimte_warmtepomp_53_heating_curve_factor
+  weerafhankelijk: switch.technische_ruimte_warmtepomp_59_weather_compensation
   circulatiepomp: binary_sensor.technische_ruimte_warmtepomp_23_circulation_pump
   ventilator: binary_sensor.technische_ruimte_warmtepomp_24_fan_motor
   verbinding: binary_sensor.technische_ruimte_warmtepomp_verbinding_warmtepomp
@@ -72,16 +75,20 @@ muziek:
     - media_player.platenspeler
     - media_player.sonos_move
   standaard: media_player.platenspeler
+  gebruikers:                    # weglaten = alle Spotify-accounts automatisch
+    - naam: Frits
+      spotify: media_player.spotify_frits
 hoogte: 100vh                    # optioneel, bijv. als de kopbalk verborgen is
 ```
 
 ## Hoe het werkt
 - **Tegel aantikken** opent het detailscherm; *Terug* of naast het paneel tikken sluit het.
-- **Lampen**: tik = aan/uit. *Alles uit* vraagt om een tweede tik. Dimmers in het detailscherm.
+- **Lampen**: tik = aan/uit. *Alles uit* vraagt om een tweede tik. In het detailscherm is elke lamp een brede balk: tikken = aan/uit, naar links of rechts slepen = dimmen.
 - **Thermostaat**: +/− in stappen van 0,5 °C; wordt na 1,2 s in één keer naar de T6 gestuurd.
 - **Warmtepomp aan/uit**: twee keer tikken. De kaart zet *Bediening toestaan* alleen tijdens het schakelen aan en daarna direct weer uit.
-- **Muziek** (Music Assistant): speakers aantikken = groeperen/loskoppelen, volume per speaker, ⇄ = wachtrij naar die speaker verplaatsen. Tabbladen Radio / Playlists / Albums tonen je **favorieten** uit Music Assistant; *Zoeken* doorzoekt alles. *Radiomodus* laat na een nummer of playlist doorspelen met vergelijkbare muziek.
-- **Energie-detail**: stroomprijs 24 uur terug en 24 uur vooruit (nu in het midden), en accu % en zon van de afgelopen 24 uur op dezelfde tijdas.
+- **Muziek** (Music Assistant): speaker-balk aantikken = groeperen/loskoppelen, slepen = volume, ⇄ = wachtrij naar die speaker verplaatsen. Tabbladen Radio / Playlists / Albums tonen je **favorieten** uit Music Assistant; *Recente radio* toont de laatst gespeelde zenders, *Zoeken* doorzoekt alles. Bovenaan kies je een **gebruiker**: dan komen Playlists, Recent, Top-nummers en Albums uit dat Spotify-account (via de Spotify-integratie van HA) en speelt Music Assistant ze af. *Radiomodus* laat na een nummer of playlist doorspelen met vergelijkbare muziek.
+- **Energie-detail**: plan-grafiek over 48 uur (nu in het midden) met de prijs per kwartier, gekleurd naar wat de Batterij Planner doet (laden, ontladen, vasthouden, zelfverbruik), de gemeten accu % en de geplande accu % als stippellijn. Daaronder zon gemeten en verwacht.
+- **Buffer-doel**: met weersafhankelijke regeling aan is het doel setpoint + stooklijn × (20 − buitentemperatuur), minimaal 20 °C.
 
 ## Tablet als vaste huisbediening
 - Open het dashboard in de Home Assistant-app of in *Fully Kiosk Browser* (Android).
@@ -89,6 +96,13 @@ hoogte: 100vh                    # optioneel, bijv. als de kopbalk verborgen is
 - Scherm laten aanblijven: in de HA-app (Android) via Instellingen → *Scherm aan houden*, op iPad via Instellingen → Scherm → Automatisch vergrendelen: Nooit.
 
 ## Versiegeschiedenis
+
+### 0.3.0
+- Energie-detail: nieuwe plan-grafiek met de Batterij Planner (prijs per modus, accu gemeten en gepland). Prijzen van morgen worden nu gelezen (`total_price_eur_kwh` en `sensor.frank_prices_tomorrow`).
+- Warmtepomp: buffer toont het echte doel volgens de stooklijn in plaats van het setpoint. Animatie groter; ventilator draait in vaste snelheidsstappen en hapert niet meer bij laag vermogen.
+- Energie-tegel: warmtepomp als eigen onderdeel naast accu en huis, huis wordt getoond zonder warmtepomp, duidelijkere teksten.
+- Verlichting en speakers: grote sleepbalken die ook op een telefoon goed werken. Alles iets compacter.
+- Muziek: gebruiker kiezen en diens Spotify-playlists, recent gespeeld, top-nummers en albums afspelen. Nieuw tabblad *Recente radio*.
 
 ### 0.2.0
 - Energie-detail: stroomprijs over 48 uur, 24 uur terug en 24 uur vooruit, met de nu-lijn in het midden. Het verleden komt uit de geschiedenis van de prijssensor, de toekomst uit de prijslijst (morgen zodra Frank Energie die publiceert).
